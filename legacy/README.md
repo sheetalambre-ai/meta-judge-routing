@@ -1,16 +1,8 @@
-# Legacy code
+# The first prototype
 
-Kept for the record. **Do not cite any number produced here.** Nothing in `src/` or `scripts/` depends on it.
+The June 2026 version of this project, moved here byte for byte. **Its results are invalid. Do not cite them.**
 
-## `prototype_v1/`
-
-The first version of the project, with its original figures and tables. Its headline result (accuracy 0.6775 at cost 0.1775) is invalid:
-
-- It read the NLI model's *contradiction* column as entailment.
+- It read the NLI model's *contradiction* column as "supported".
 - Its LLM judge turned every request failure into a "0" and cached it, so it answered 0 on all 400 test items.
 
-The scripts were later corrected and `tests/test_legacy_regression.py` covers both bugs. The figures, tables and `full_results.json` are the original, invalid outputs.
-
-## `sadr_v2/`
-
-Scripts for the second version, which proposed Signed-Advantage Deferral Routing (SADR). The method is implemented correctly but its claims did not survive the audit in [`docs/AUDIT_REPORT.md`](../docs/AUDIT_REPORT.md): no gain over the best single judge, and a harm-control result that is true by construction. These scripts read git-ignored caches and will not run from a fresh clone.
+Its headline of 67.75% accuracy at 18% of the cost comes from those two errors. The code is unfixed and nothing depends on it. [docs/AUDIT.md](../docs/AUDIT.md) explains what replaced it.

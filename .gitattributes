@@ -1,3 +1,5 @@
 * text=auto eol=lf
 *.png binary
 *.pdf binary
+# The archived prototype is kept byte for byte
+legacy/** -text

@@ -4,9 +4,10 @@ import time
 
 from data import prepare_data
 from rag import Retriever, Generator, RAG
-from judges import LLMJudge, NLIJudge, Router, make_key, predict_from_scores
-from metrics import exact_match, is_answer_correct
+from judges import LLMJudge, NLIJudge, Router
+from metrics import f1_score, exact_match
 from cache_utils import load_cache, save_cache
+from judges import make_key
 
 import warnings
 warnings.filterwarnings("ignore", category=FutureWarning)
@@ -50,7 +51,7 @@ def run(test, rag, slm, llm, router, rag_cache, slm_cache, mode, lam):
         questions = [item["question"] for item in batch]
         gts = [item["answer"] for item in batch]
 
-        q_keys = [make_key(q, version="rag_v2") for q in questions]
+        q_keys = [make_key(q) for q in questions]
 
         # -------------------------
         # RAG (BATCHED)
@@ -79,7 +80,7 @@ def run(test, rag, slm, llm, router, rag_cache, slm_cache, mode, lam):
         slm_inputs = []
 
         for j, (q, out) in enumerate(zip(questions, batch_out)):
-            key = make_key(q, out["ans"], version="slm_v2")
+            key = make_key(q, out["ans"])
             if key not in slm_cache:
                 slm_missing.append((j, key))
                 slm_inputs.append((q, out))
@@ -104,14 +105,14 @@ def run(test, rag, slm, llm, router, rag_cache, slm_cache, mode, lam):
             if idx_now % 20 == 0:
                 print(f"📈 Progress: {idx_now}/{total}")
 
-            gt_label = is_answer_correct(out["ans"], gt)
+            gt_label = int(f1_score(out["ans"], gt) > 0.3)
             em = exact_match(out["ans"], gt)
 
-            slm_key = make_key(q, out["ans"], version="slm_v2")
+            slm_key = make_key(q, out["ans"])
             entail = slm_cache[slm_key]["entail"]
             unc = slm_cache[slm_key]["unc"]
 
-            slm_pred = predict_from_scores(entail, unc)
+            slm_pred = (entail > 0.4) and (unc < 0.35)
 
             # -------------------------
             # TOKEN COUNT BASELINE
@@ -130,9 +131,12 @@ def run(test, rag, slm, llm, router, rag_cache, slm_cache, mode, lam):
             # -------------------------
             # LLM CACHE
             # -------------------------
-            llm_key = make_key(llm.model, q, out["ans"], ctx_str, version="ollama_v2")
-            llm_cache_hit = llm_key in llm.cache
-            llm_pred = llm.judge_cached(q, out["ctx"], out["ans"])
+            llm_key = make_key(q, out["ans"], ctx_str)
+
+            if llm_key in llm.cache:
+                llm_pred = llm.cache[llm_key]
+            else:
+                llm_pred = llm.judge_cached(q, out["ctx"], out["ans"])
 
             used_llm = 0
 
@@ -227,7 +231,6 @@ def run(test, rag, slm, llm, router, rag_cache, slm_cache, mode, lam):
     relative = acc / (llm_acc + 1e-6)
 
     latency = (time.time() - start) / total
-    cache_hit_note = "cached_eval_wall_time"
 
     # -------------------------
     # REAL COST METRICS
@@ -245,7 +248,7 @@ def run(test, rag, slm, llm, router, rag_cache, slm_cache, mode, lam):
     print(f"Recall (Hard)      : {recall_hard*100:.1f}%")
     print(f"Precision (LLM)    : {precision_llm*100:.1f}%")
     print(f"False Pos Rate     : {fpr*100:.1f}%")
-    print(f"Latency/sample     : {latency:.3f}s ({cache_hit_note})")
+    print(f"Latency/sample     : {latency:.3f}s")
     print(f"Speedup (approx)   : {speedup:.2f}x")
 
     # backward compatible first 3 values preserved
