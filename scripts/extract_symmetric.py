@@ -29,8 +29,6 @@ from meta_judge.validity import split_claim_sentences, token_window_chunks
 # dataset name -> (sample file, claim conditions)
 SOURCES = {
     "ragtruth_dev": ("ragtruth.json", ("sentence", "whole")),
-    "halueval_qa": ("pilot_halueval_qa.json", ("whole",)),
-    "fixed_rag_qa": ("pilot_fixed_rag_qa.json", ("whole",)),
 }
 SAMPLES_DIR = os.path.join(_ROOT, "cache", "extracted")
 SCORES_DIR = os.path.join(_ROOT, "cache", "extracted_v3")
@@ -87,10 +85,10 @@ def main(argv=None, sources=None) -> None:
     if args.estimate:
         return
 
-    judge, columns = load_judge(args.judge)
+    judge = load_judge(args.judge)
     for name, (samples, pairs) in work.items():
         start = time.perf_counter()
-        logits, tokens, n_truncated = score_pairs(judge, columns, pairs, args.batch_size)
+        logits, tokens, n_truncated = score_pairs(judge, pairs, args.batch_size)
         wall = time.perf_counter() - start
         write_json(os.path.join(args.scores_dir, f"{name}.{args.judge}.json"), {
             "dataset": name, "judge": args.judge, "model_path": judge.tokenizer.name_or_path,

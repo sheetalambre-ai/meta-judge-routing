@@ -15,15 +15,14 @@ import numpy as np
 
 import run_validity_benchmark as benchmark
 from extract_symmetric import SAMPLES_DIR, SCORES_DIR, write_json
-from meta_judge.calibration import OptimalThresholdCalibrator, TemperatureScaler
-from meta_judge.pipeline import _binary_logits_from_out
+from meta_judge.calibration import TemperatureScaler, best_accuracy_threshold
 
 SETTINGS = os.path.join(benchmark._ROOT, "src", "meta_judge", "cascade_settings.json")
 
 
 def fit_threshold(log_odds, y):
     scaler = TemperatureScaler().fit(log_odds, y)
-    t = OptimalThresholdCalibrator("accuracy").fit(scaler.transform(log_odds), y).threshold
+    t = best_accuracy_threshold(scaler.transform(log_odds), y)
     return float(scaler.temperature * np.log(t / (1 - t)))
 
 
@@ -34,10 +33,10 @@ def main() -> None:
     ap.add_argument("--escalate", type=float, default=0.30, help="share of development items to escalate")
     ap.add_argument("--out", default=SETTINGS)
     args = ap.parse_args()
-    raw, o1, o2 = benchmark.load_v3("ragtruth_dev", "sentence", samples_dir=args.samples_dir,
+    raw, o1, o2 = benchmark.load("ragtruth_dev", "sentence", samples_dir=args.samples_dir,
                                     scores_dir=args.scores_dir)
     y = np.array([s["label"] for s in raw["samples"]])
-    l1, l2 = (np.array([_binary_logits_from_out(o) for o in outs]) for outs in (o1, o2))
+    l1, l2 = (np.array([benchmark.log_odds(o) for o in outs]) for outs in (o1, o2))
     t1, t2 = fit_threshold(l1, y), fit_threshold(l2, y)
     margin = float(np.quantile(np.abs(l1 - t1), args.escalate))
     escalated = np.abs(l1 - t1) < margin

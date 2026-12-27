@@ -1,24 +1,16 @@
-"""Structured, explicitly grouped feature extraction for ablation-ready routing.
-
-Feature groups:
-1. `nli_core`: Tier-1 NLI probabilities, margins, entropy, energy, chunk variance.
-2. `cross_family`: Disagreement features between NLI, Cross-Encoder (MiniLM), and Bi-Encoder (BGE).
-3. `lexical_structural`: Token overlap, bigram overlap, numeric mismatch, entity mismatch, negation.
-4. `cost_proxy`: Estimated Tier-2 token cost and normalized cost ratio.
-"""
+"""Router input features: Tier-1 confidence, encoder agreement, text overlap and Tier-2 input length."""
 
 from __future__ import annotations
 
-import gc
 import re
 from collections import Counter
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence
 
 import numpy as np
 import torch
 from scipy.special import expit
 
-from meta_judge.judges import JudgeOutput, resolve_model_path
+from meta_judge.data import JudgeOutput
 
 
 _STOPWORDS = {
@@ -125,19 +117,15 @@ def extract_lexical_features(document: str, claim: str) -> Dict[str, float]:
 def compute_cross_encoder_logits(
     documents: Sequence[str],
     claims: Sequence[str],
-    model_id: str = "cross-encoder/ms-marco-MiniLM-L-6-v2",
+    path: str,
     batch_size: int = 32,
     max_length: int = 512,
-    local_files_only: bool = True,
 ) -> np.ndarray:
     """Compute MS-MARCO cross-encoder relevance logits (query=claim, doc=document)."""
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-    local_path = resolve_model_path(model_id, local_files_only=local_files_only)
-    tok = AutoTokenizer.from_pretrained(local_path, local_files_only=local_files_only)
-    model = AutoModelForSequenceClassification.from_pretrained(
-        local_path, local_files_only=local_files_only
-    )
+    tok = AutoTokenizer.from_pretrained(path, local_files_only=True)
+    model = AutoModelForSequenceClassification.from_pretrained(path, local_files_only=True)
     model.eval()
     scores: List[np.ndarray] = []
     with torch.no_grad():
@@ -149,23 +137,19 @@ def compute_cross_encoder_logits(
             )
             logits = model(**inp).logits[:, 0].float().cpu().numpy()
             scores.append(logits)
-    del model, tok
-    gc.collect()
     return np.concatenate(scores, axis=0) if scores else np.zeros(0, dtype=np.float32)
 
 
 def compute_bi_encoder_cosines(
     documents: Sequence[str],
     claims: Sequence[str],
-    model_id: str = "BAAI/bge-small-en-v1.5",
+    path: str,
     batch_size: int = 64,
-    local_files_only: bool = True,
 ) -> np.ndarray:
     """Compute cosine similarity between normalized document and claim embeddings."""
     from sentence_transformers import SentenceTransformer
 
-    local_path = resolve_model_path(model_id, local_files_only=local_files_only)
-    st = SentenceTransformer(local_path, device="cpu")
+    st = SentenceTransformer(path, device="cpu")
     d_emb = st.encode(
         [str(x) for x in documents],
         batch_size=batch_size,
@@ -179,69 +163,23 @@ def compute_bi_encoder_cosines(
         show_progress_bar=False,
     )
     sims = np.sum(d_emb * c_emb, axis=1).astype(np.float32)
-    del st
-    gc.collect()
     return sims
 
 
-FEATURE_GROUPS: Dict[str, List[str]] = {
-    "legacy_4": [
-        "p_entail",
-        "msp_unc",
-        "abs_entail_half",
-        "claim_len_tokens",
-    ],
-    "nli_core": [
-        "p_entail",
-        "p_neutral",
-        "p_contra",
-        "abs_entail_half",
-        "margin_top2",
-        "entropy",
-        "msp_unc",
-        "energy",
-        "logit_ent_minus_con",
-        "chunk_entail_std",
-        "chunk_entail_mean",
-        "chunk_max_minus_mean",
-        "num_chunks",
-        "was_truncated",
-    ],
-    "cross_family": [
-        "ce_logit",
-        "ce_prob",
-        "bi_cosine",
-        "ce_nli_abs_diff",
-        "ce_nli_diff",
-        "bi_nli_abs_diff",
-        "ce_nli_agreement",
-    ],
-    "lexical_structural": [
-        "doc_len_tokens",
-        "claim_len_tokens",
-        "len_ratio",
-        "token_precision",
-        "token_recall",
-        "token_f1",
-        "bigram_overlap",
-        "number_mismatch_rate",
-        "has_claim_number",
-        "entity_mismatch_rate",
-        "novel_content_rate",
-        "negation_in_claim",
-        "negation_mismatch",
-    ],
-    "cost_proxy": [
-        "log_est_tier2_tokens",
-        "norm_cost_ratio",
-    ],
-}
-
-ALL_FEATURE_GROUPS: Tuple[str, ...] = (
-    "nli_core",
-    "cross_family",
-    "lexical_structural",
-    "cost_proxy",
+# Column order matters: LightGBM's column sampling depends on it.
+COLUMNS = (
+    # Tier-1 output for the pair that decided the verdict, and the spread over all pairs
+    "p_entail", "p_neutral", "p_contra", "abs_entail_half", "margin_top2", "entropy", "msp_unc", "energy",
+    "logit_ent_minus_con", "chunk_entail_std", "chunk_entail_mean", "chunk_max_minus_mean", "num_chunks",
+    "was_truncated",  # always 0 since windows cover the whole document; kept so published results reproduce
+    # Agreement with a cross-encoder and a bi-encoder
+    "ce_logit", "ce_prob", "bi_cosine", "ce_nli_abs_diff", "ce_nli_diff", "bi_nli_abs_diff", "ce_nli_agreement",
+    # Text overlap between claim and document
+    "doc_len_tokens", "claim_len_tokens", "len_ratio", "token_precision", "token_recall", "token_f1",
+    "bigram_overlap", "number_mismatch_rate", "has_claim_number", "entity_mismatch_rate", "novel_content_rate",
+    "negation_in_claim", "negation_mismatch",
+    # Tier-2 input length, known before Tier 2 runs
+    "log_est_tier2_tokens", "norm_cost_ratio",
 )
 
 
@@ -249,32 +187,18 @@ def build_feature_table(
     documents: Sequence[str],
     claims: Sequence[str],
     nli_outputs: Sequence[JudgeOutput],
+    tier2_costs: np.ndarray,
     ce_logits: Optional[np.ndarray] = None,
     bi_cosines: Optional[np.ndarray] = None,
-    tier2_costs: Optional[np.ndarray] = None,
-) -> Tuple[np.ndarray, List[str]]:
-    """Assemble full aligned feature matrix and column names."""
+) -> np.ndarray:
+    """Router inputs, one row per item, in the order of `COLUMNS`. Missing encoder features become 0."""
     n = len(documents)
-    if ce_logits is None:
-        ce_logits = np.zeros(n, dtype=np.float64)
-    if bi_cosines is None:
-        bi_cosines = np.zeros(n, dtype=np.float64)
-    if tier2_costs is None:
-        tier2_costs = np.array(
-            [max(1.0, (len(str(d).split()) + len(str(c).split())) * 1.3) for d, c in zip(documents, claims)],
-            dtype=np.float64,
-        )
-    else:
-        tier2_costs = np.asarray(tier2_costs, dtype=np.float64)
+    ce_logits = np.zeros(n) if ce_logits is None else ce_logits
+    bi_cosines = np.zeros(n) if bi_cosines is None else bi_cosines
+    tier2_costs = np.asarray(tier2_costs, dtype=np.float64)
     mean_cost = float(np.mean(tier2_costs)) + 1e-9
 
-    cols: List[str] = []
-    for g in ALL_FEATURE_GROUPS:
-        for c in FEATURE_GROUPS[g]:
-            if c not in cols:
-                cols.append(c)
-
-    rows = np.zeros((n, len(cols)), dtype=np.float64)
+    rows = np.zeros((n, len(COLUMNS)), dtype=np.float64)
     for i in range(n):
         out = nli_outputs[i]
         ex = out.extra
@@ -310,25 +234,6 @@ def build_feature_table(
             "log_est_tier2_tokens": float(np.log1p(max(0.0, tier2_costs[i]))),
             "norm_cost_ratio": float(tier2_costs[i] / mean_cost),
         }
-        for j, c in enumerate(cols):
+        for j, c in enumerate(COLUMNS):
             rows[i, j] = rec[c]
-    return rows, cols
-
-
-def select_feature_columns(
-    X: np.ndarray,
-    all_cols: Sequence[str],
-    groups: Sequence[str],
-) -> Tuple[np.ndarray, List[str]]:
-    """Slice matrix `X` to columns belonging to requested feature `groups`."""
-    wanted: List[str] = []
-    for g in groups:
-        if g not in FEATURE_GROUPS:
-            raise ValueError(f"Unknown feature group '{g}'. Valid: {sorted(FEATURE_GROUPS)}")
-        for c in FEATURE_GROUPS[g]:
-            if c not in wanted:
-                wanted.append(c)
-    col_to_idx = {c: i for i, c in enumerate(all_cols)}
-    idxs = [col_to_idx[c] for c in wanted if c in col_to_idx]
-    kept = [c for c in wanted if c in col_to_idx]
-    return X[:, idxs], kept
+    return rows

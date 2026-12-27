@@ -84,13 +84,13 @@ class Cascade:
         return self._judges[name]
 
     def _tokenizer(self):
-        return self._judge("nli")[0].tokenizer  # decides the text windows for both judges
+        return self._judge("nli").tokenizer  # decides the text windows for both judges
 
     def _score(self, name, pairs, n_sentences) -> np.ndarray:
         """Support log-odds per sentence: the best window counts."""
         from meta_judge.scoring import score_pairs
 
-        logits, _, _ = score_pairs(*self._judge(name), pairs, self.batch_size)
+        logits, _, _ = score_pairs(self._judge(name), pairs, self.batch_size)
         odds, sentence = support_log_odds(logits, name), np.array([p[2] for p in pairs])
         return np.array([odds[sentence == k].max() for k in range(n_sentences)])
 

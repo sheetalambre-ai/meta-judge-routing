@@ -116,7 +116,7 @@ def gate():
     """Return HEAD if the protocol is committed and scoring is approved. Otherwise exit."""
     deviations = read_json(build_holdout.PROTOCOL)["deviations"]
     problems = (freeze_problems(_ROOT, FROZEN_PATHS, REQUIRED)
-                + approval_problems(_ROOT, FROZEN_PATHS, APPROVAL, len(deviations)))
+                + approval_problems(_ROOT, FROZEN_PATHS, APPROVAL, deviations))
     if problems:
         raise SystemExit("LOCKED: the hold-out must not be scored yet.\n  - " + "\n  - ".join(problems))
     head = subprocess.run(["git", "-C", _ROOT, "rev-parse", "HEAD"], capture_output=True, text=True, check=True)
@@ -248,7 +248,7 @@ def analyse(commit, sample_ids, reason=None):
     # After a crash, a deviation that affects estimates ends the confirmatory status. Undeclared means it does.
     tainted = look == "crashed" and any(d.get("affects_estimates", True) for d in protocol["deviations"])
     confirmatory = look != "done" and not tainted
-    raw, o1, o2 = benchmark.load_v3(NAME, CONDITION, os.path.basename(build_holdout.TEXT_FILE))
+    raw, o1, o2 = benchmark.load(NAME, CONDITION, os.path.basename(build_holdout.TEXT_FILE))
     stages = extract_encoders.load_encoders(NAME, sample_ids, extract_symmetric.SCORES_DIR)
 
     log("look_started", commit, reason=reason, confirmatory=confirmatory)  # written BEFORE labels are loaded

@@ -114,8 +114,11 @@ def freeze_problems(root: str, paths: Sequence[str], required: Sequence[str]) ->
     return problems + [f"uncommitted change: {line}" for line in status.stdout.splitlines()]
 
 
-def approval_problems(root: str, paths: Sequence[str], approval_path: str, n_deviations: int) -> List[str]:
-    """Scoring needs a committed approval naming the frozen commit, and no undeclared change since then."""
+def approval_problems(root: str, paths: Sequence[str], approval_path: str, deviations: Sequence[Mapping] = ()) -> List[str]:
+    """Scoring needs a committed approval naming the frozen commit, and no undeclared change since then.
+
+    A recorded deviation covers only the files it names.
+    """
     approval = _git(root, "show", f"HEAD:{approval_path}")
     if approval.returncode:
         return [f"scoring not approved: {approval_path} is not committed"]
@@ -125,9 +128,10 @@ def approval_problems(root: str, paths: Sequence[str], approval_path: str, n_dev
     diff = _git(root, "diff", "--name-only", frozen, "HEAD", "--", *paths, f":(exclude){approval_path}")
     if diff.returncode:
         return ["approval does not name a valid frozen commit"]
-    changed = diff.stdout.splitlines()
-    if changed and n_deviations == 0:
-        return ["changed since the frozen commit with no recorded deviation: " + ", ".join(changed)]
+    declared = {name for d in deviations for name in d.get("files", ())}
+    undeclared = [name for name in diff.stdout.splitlines() if name not in declared]
+    if undeclared:
+        return ["changed since the frozen commit with no recorded deviation: " + ", ".join(undeclared)]
     return []
 
 

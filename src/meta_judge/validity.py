@@ -1,13 +1,6 @@
-"""Validity checks for judge cascades: honest baselines, matched coverage, clustering.
+"""Honest comparisons for judge cascades: identical inputs, matched escalation counts, clustered intervals.
 
-Added 2026-12-26 after the audit in docs/AUDIT_REPORT.md. These functions address four
-problems in the v2 evaluation:
-
-1. Static judges were scored only at a balanced-accuracy threshold, below their raw accuracy.
-2. Harm was compared between policies that escalate different numbers of items. Because
-   `p_rescue - beta * p_harm` is non-increasing in beta, harm must fall as beta grows.
-3. Retrieved passages were shared across folds although `group_id` values were disjoint.
-4. Bootstrap intervals resampled items instead of source groups.
+Each function addresses a flaw found in an earlier version of this project. See docs/AUDIT.md.
 """
 
 from __future__ import annotations

@@ -4,7 +4,8 @@
 
 1. Downloads RAGTruth at the pinned revision (about 20 MB) and redraws the 450 development items.
 2. Combines them with the judge logits in data/dev_scores/, which contain no dataset text.
-3. Refits every router over 10 cross-validation seeds and compares with the committed result.
+3. Refits every router over 10 cross-validation seeds, then compares every accuracy, AUROC and interval
+   with the committed result.
 
 To recompute the judge logits as well, see "Rescore from scratch" in the README.
 """
@@ -13,52 +14,55 @@ from __future__ import annotations
 
 import argparse
 import os
-import subprocess
-import sys
 import tempfile
 
 os.environ.setdefault("HF_DATASETS_OFFLINE", "0")
 os.environ.setdefault("HF_HUB_OFFLINE", "0")
 
-from extract_features import build_eval_claim
+import run_validity_benchmark as benchmark
+from build_holdout import PROTOCOL, read_json
 from extract_symmetric import _ROOT, write_json
-from run_validity_benchmark import _read
-from verify_caches import FIELDS, rebuild_ragtruth
+from meta_judge.data import build_eval_claim
+from ragtruth_source import development_samples
 
 SCORES = os.path.join(_ROOT, "data", "dev_scores")
 EXPECTED = os.path.join(_ROOT, "data", "results", "ragtruth_dev.sentence.encoders.json")
+COMPARED = ("accuracy", "auroc", "vs_best_static", "primary_vs_routers")
 
 
 def write_samples(folder):
     """Write the development samples in the layout the benchmark reads."""
-    samples = rebuild_ragtruth()
-    rows = [{**{f: getattr(s, f) for f in FIELDS}, "dataset": s.dataset, "meta": s.meta} for s in samples]
+    samples = development_samples(read_json(PROTOCOL)["sampling"]["dataset_revision"])
     write_json(os.path.join(folder, "ragtruth.json"), {
-        "dataset": "ragtruth_dev", "samples": rows, "stages": {},
-        "eval_claims": [build_eval_claim(s) for s in samples]})
-    return len(rows)
+        "samples": [vars(s) for s in samples], "eval_claims": [build_eval_claim(s) for s in samples]})
+    return len(samples)
 
 
-def largest_gap(a, b):
-    return max(abs(a["accuracy"][k] - v) for k, v in b["accuracy"].items())
+def differences(expected, actual, name=""):
+    """Yield (name, absolute difference) for every number in `expected`."""
+    if isinstance(expected, dict):
+        for key, value in expected.items():
+            yield from differences(value, actual[key], f"{name}/{key}")
+    else:
+        yield name, abs(expected - actual)
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--samples-out", help="only write the development samples to this folder")
-    ap.add_argument("--tolerance", type=float, default=0.005, help="allowed accuracy difference")
+    ap.add_argument("--tolerance", type=float, default=0.005, help="largest allowed difference")
     args = ap.parse_args()
     if args.samples_out:
         print(write_samples(args.samples_out), "development samples written")
         return
     with tempfile.TemporaryDirectory() as folder:
         print(write_samples(folder), "development samples rebuilt from the dataset", flush=True)
-        script = os.path.join(_ROOT, "scripts", "run_validity_benchmark.py")
-        subprocess.run([sys.executable, script, "ragtruth_dev", "--inputs", "sentence", "--encoders", "--samples-dir",
-                        folder, "--scores-dir", SCORES, "--results-dir", folder], check=True)
-        gap = largest_gap(_read(os.path.join(folder, os.path.basename(EXPECTED))), _read(EXPECTED))
-    print(f"largest accuracy difference from the committed result: {gap:.6f}")
-    if gap > args.tolerance:
+        result = benchmark.run("sentence", True, folder, SCORES, folder)
+    expected = read_json(EXPECTED)
+    gaps = [gap for part in COMPARED for gap in differences(expected[part], result[part], part)]
+    name, gap = max(gaps, key=lambda g: g[1])
+    print(f"{len(gaps)} numbers compared with the committed result. Largest difference: {gap:.6f} ({name})")
+    if not gap <= args.tolerance:
         raise SystemExit("DOES NOT REPRODUCE")
 
 

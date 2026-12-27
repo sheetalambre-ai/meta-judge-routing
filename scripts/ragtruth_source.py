@@ -15,11 +15,11 @@ os.environ.setdefault("HF_DATASETS_OFFLINE", "1")
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(_ROOT, "src"))
 
-from meta_judge.data import VerificationSample, _short_hash
+from meta_judge.data import VerificationSample, short_hash
 
 DATASET = "wandb/RAGTruth-processed"
 TEXT_COLUMNS = ["id", "query", "context", "output", "task_type", "quality"]
-# How scripts/extract_features.py drew the development sample
+# How the development sample was drawn
 DEV_SEED, DEV_ITEMS_PER_TASK, DEV_TASKS = 42, 150, ("qa", "summary", "data2txt")
 
 
@@ -47,7 +47,7 @@ def load_text(split, revision):
         out.append(VerificationSample(
             sample_id=sample_id(split, row["id"]), dataset="ragtruth", task_type=task,
             question=row["query"], document=row["context"], claim=row["output"], label=None,
-            group_id=f"ragtruth_{task}_{_short_hash(row['context'])}", meta={"split": split}))
+            group_id=f"ragtruth_{task}_{short_hash(row['context'])}", meta={"split": split}))
     return out
 
 
@@ -78,3 +78,12 @@ def load_labels(ids, revision):
     if set(out) != wanted:
         raise SystemExit("some requested items have no label")
     return out
+
+
+def development_samples(revision):
+    """The 450 labelled development samples."""
+    ids = development_ids(revision)
+    by_id = {s.sample_id: s for s in load_text("test", revision)}
+    for i, label in load_labels(ids, revision).items():
+        by_id[i].label = label
+    return [by_id[i] for i in ids]

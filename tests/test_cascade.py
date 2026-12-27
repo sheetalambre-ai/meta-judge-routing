@@ -68,7 +68,7 @@ def test_best_window_counts_for_each_sentence(monkeypatch):
     logits = np.array([[0.0, 1.0], [0.0, 4.0], [0.0, -2.0]])
     monkeypatch.setattr(scoring, "score_pairs", lambda *a: (logits, None, 0))
     cascade = Cascade(SETTINGS)
-    cascade._judges["minicheck"] = (None, None)
+    cascade._judges["minicheck"] = None
     pairs = [(0, "sentence", 0, "w1", "s"), (0, "sentence", 0, "w2", "s"), (0, "sentence", 1, "w1", "t")]
     assert cascade._score("minicheck", pairs, 2).tolist() == [4.0, -2.0]
 

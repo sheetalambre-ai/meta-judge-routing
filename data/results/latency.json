@@ -1,24 +1,23 @@
 {
-  "n_items": 45,
-  "escalated_share": 0.28888888888888886,
+  "n_items": 100,
+  "escalated_share": 0.3,
   "device": "NVIDIA GeForce RTX 3050 6GB Laptop GPU",
   "latency_ms": {
     "cascade": {
-      "mean": 1088.7,
-      "median": 509.8,
-      "p95": 4068.0
+      "mean": 796.0,
+      "median": 485.0,
+      "p95": 2525.1
     },
     "tier1": {
-      "mean": 577.5,
-      "median": 473.3,
-      "p95": 1717.8
+      "mean": 426.8,
+      "median": 371.4,
+      "p95": 1015.0
     },
     "tier2": {
-      "mean": 1427.2,
-      "median": 1475.5,
-      "p95": 2938.3
+      "mean": 1104.7,
+      "median": 974.7,
+      "p95": 2673.5
     }
   },
-  "cascade_mean_over_tier2_mean": 0.763,
-  "note": "Another job shared the GPU during this run, so use the ratio rather than the absolute times."
+  "cascade_mean_over_tier2_mean": 0.721
 }

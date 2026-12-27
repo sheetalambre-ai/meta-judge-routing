@@ -129,8 +129,8 @@ def test_committed_manifest_matches_protocol_and_has_no_labels():
         m = json.load(f)
     with open(os.path.join(_ROOT, "configs", "holdout_protocol.json"), encoding="utf-8") as f:
         assert m["sampling"] == json.load(f)["sampling"]
-    assert items_digest(m["items"]) == m["items_sha256"]
-    assert {k for i in m["items"] for k in i} == {"sample_id", "split", "task_type", "group_id", "cluster_id"}
+    assert m["n_items"] == sum(c["items"] for c in m["counts"].values()) == 2860
+    assert "items" not in m and all(len(m[k]) == 64 for k in ("items_sha256", "text_sha256"))
 
 
 def _json(*parts):
@@ -144,7 +144,7 @@ def test_commit_alone_does_not_unlock_and_later_changes_need_a_deviation(tmp_pat
     git("init"); (tmp_path / "configs").mkdir()
     (tmp_path / "configs" / "p.json").write_text("{}")
     git("add", "."); git("commit", "-m", "freeze")
-    check = lambda n=0: approval_problems(str(tmp_path), ["configs"], "configs/ok.json", n)
+    check = lambda *files: approval_problems(str(tmp_path), ["configs"], "configs/ok.json", [{"files": files}])
     assert "not approved" in check()[0]
     frozen = git("rev-parse", "HEAD")
     (tmp_path / "configs" / "ok.json").write_text(json.dumps({"frozen_commit": frozen}))
@@ -152,7 +152,8 @@ def test_commit_alone_does_not_unlock_and_later_changes_need_a_deviation(tmp_pat
     assert check() == []
     (tmp_path / "configs" / "p.json").write_text("{ }")
     git("commit", "-am", "edit")
-    assert "p.json" in check()[0] and check(1) == []
+    assert "p.json" in check()[0] and check("configs/p.json") == []
+    assert "p.json" in check("configs/other.json")[0]  # an unrelated deviation does not excuse it
     (tmp_path / "configs" / "ok.json").write_text(json.dumps({"frozen_commit": "HEAD"}))
     git("commit", "-am", "bad")
     assert "valid frozen commit" in check()[0]
@@ -191,7 +192,7 @@ def test_encoder_order_is_restored_and_documents_are_cut(monkeypatch):
     length = lambda docs, claims, **kw: np.array([len(d.split()) for d in docs], float)
     monkeypatch.setattr(enc, "compute_cross_encoder_logits", length)
     monkeypatch.setattr(enc, "compute_bi_encoder_cosines", length)
-    out = enc.score_encoders(["w " * 500, "w", "w w"], ["c"] * 3)
+    out = enc.score_encoders(["w " * 500, "w", "w w"], ["c"] * 3, dict.fromkeys(enc.MODELS))
     assert out["ce_logits"] == out["bi_cosines"] == [320.0, 1.0, 2.0]
 
 
@@ -283,7 +284,8 @@ def test_protocol_settings_match_the_implementation():
     assert h["judges"]["condition"] == ip["primary_condition"]["ragtruth_dev"]
     assert run_holdout.CONDITION == h["judges"]["condition"] and ev["threshold_objective"] == "accuracy"
     import extract_encoders
-    assert {k: h["encoders"][k] for k in extract_encoders.MODELS} == extract_encoders.MODELS
+    for feature, (model, revision) in extract_encoders.MODELS.items():
+        assert (h["encoders"][feature], h["encoders"]["revisions"][feature]) == (model, revision)
     assert h["encoders"]["max_words"] == extract_encoders.MAX_WORDS
     b = h["analysis"]["budget"]
     assert b == ev["primary_budget"] and b in ev["budgets"]

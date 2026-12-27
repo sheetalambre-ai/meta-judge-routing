@@ -1,10 +1,8 @@
-"""Validity benchmark: matched coverage, honest static baselines, group-bootstrap CIs.
+"""Compare routers with honest baselines on the RAGTruth development items.
 
-Follows configs/validity_protocol.json. Writes results/validity_v3/<dataset>.<inputs>.json.
+Settings come from configs/validity_protocol.json. `scripts/reproduce.py` runs this on the committed scores.
 
-    python scripts/run_validity_benchmark.py ragtruth_dev --inputs sentence
-    python scripts/run_validity_benchmark.py ragtruth_dev --inputs sentence --encoders
-    python scripts/run_validity_benchmark.py halueval_qa  --inputs v2      # original cached judge outputs
+    python scripts/run_validity_benchmark.py --inputs sentence --samples-dir DIR --scores-dir DIR --results-dir DIR
 """
 
 from __future__ import annotations
@@ -27,24 +25,18 @@ from sklearn.metrics import roc_auc_score
 
 from extract_encoders import load_encoders
 from extract_symmetric import SAMPLES_DIR, SCORES_DIR, SOURCES, write_json
-from meta_judge.calibration import OptimalThresholdCalibrator, TemperatureScaler
-from meta_judge.data import VerificationSample, make_group_kfold_splits
-from meta_judge.features import ALL_FEATURE_GROUPS, build_feature_table, select_feature_columns
-from meta_judge.judges import JudgeOutput
-from meta_judge.pipeline import _binary_logits_from_out, _dict_to_out
-from meta_judge.routers import CascadeRoutingRouter, JitkrittumDiff01Router, SADRGBDTRouter
+from meta_judge.calibration import TemperatureScaler, best_accuracy_threshold
+from meta_judge.data import JudgeOutput, VerificationSample, make_group_kfold_splits
+from meta_judge.features import build_feature_table
+from meta_judge.holdout import link_groups
+from meta_judge.routers import CascadeRoutingRouter, Diff01Router, SADRRouter
 from meta_judge.validity import (
     aggregate_support, cluster_bootstrap_ci, leakage_report, plugin_signed_advantage,
     routing_outcomes, threshold_centred_uncertainty, top_k_mask,
 )
 
-V2_FILES = {
-    "ragtruth_dev": "pilot_ragtruth.json",
-    "halueval_qa": "pilot_halueval_qa.json",
-    "fixed_rag_qa": "pilot_fixed_rag_qa.json",
-}
-V3_FILES = {name: file_name for name, (file_name, _) in SOURCES.items()}
-RESULTS_DIR = os.path.join(_ROOT, "results", "validity_v3")
+DATASET = "ragtruth_dev"
+RESULTS_DIR = os.path.join(_ROOT, "results", "development")
 ROUTERS = ("random", "confidence_thr_centred", "diff01", "cascade_routing", "sadr_gbdt")
 INTERVAL = ("diff", "ci_low", "ci_high")
 
@@ -93,13 +85,13 @@ def _judge_outputs(scores, judge, condition, n_items):
         extra = {"num_chunks": float(len(rows))}
         if judge == "nli":
             extra.update(_nli_features(probs, logits, rows, best))
-        outputs.append(JudgeOutput(p, logits[best].tolist(), int(p >= 0.5), 0.0, int(tokens[rows].sum()), extra))
+        outputs.append(JudgeOutput(p, logits[best].tolist(), int(tokens[rows].sum()), extra))
     return outputs
 
 
-def load_v3(name, condition, sample_file=None, samples_dir=SAMPLES_DIR, scores_dir=SCORES_DIR):
-    """Samples and both judges' outputs from the symmetric extraction."""
-    raw = _read(os.path.join(samples_dir, sample_file or V3_FILES[name]))
+def load(name, condition, sample_file=None, samples_dir=SAMPLES_DIR, scores_dir=SCORES_DIR):
+    """Samples and both judges' outputs from scripts/extract_symmetric.py."""
+    raw = _read(os.path.join(samples_dir, sample_file or SOURCES[name][0]))
     ids = [s["sample_id"] for s in raw["samples"]]
     outputs = []
     for judge in ("nli", "minicheck"):
@@ -110,10 +102,12 @@ def load_v3(name, condition, sample_file=None, samples_dir=SAMPLES_DIR, scores_d
     return raw, *outputs
 
 
-def load_v2(name, samples_dir=SAMPLES_DIR):
-    """Samples and judge outputs as cached by the original v2 pipeline."""
-    raw = _read(os.path.join(samples_dir, V2_FILES[name]))
-    return raw, *([_dict_to_out(o) for o in raw["stages"][judge]] for judge in ("nli", "minicheck"))
+def log_odds(output):
+    """log(P(supported) / P(not supported))."""
+    if len(output.logits) == 2:
+        return output.logits[1] - output.logits[0]
+    p = np.clip(output.prob_positive, 1e-6, 1 - 1e-6)
+    return float(np.log(p / (1 - p)))
 
 
 # --------------------------------------------------------------------------- evaluation
@@ -135,12 +129,12 @@ class _Tally:
             total[key] += outcome[key] / self.n_seeds
 
 
-def _calibrate(logits, y, cal, objective):
+def _calibrate(logits, y, cal):
     """Temperature and threshold from the calibration part: correctness everywhere, threshold in logits."""
     scaler = TemperatureScaler().fit(logits[cal], y[cal])
-    rule = OptimalThresholdCalibrator(objective).fit(scaler.transform(logits[cal]), y[cal])
-    correct = (rule.predict(scaler.transform(logits)) == y).astype(int)
-    return correct, scaler.temperature * np.log(rule.threshold / (1 - rule.threshold))
+    threshold = best_accuracy_threshold(scaler.transform(logits[cal]), y[cal])
+    correct = ((scaler.transform(logits) >= threshold) == y).astype(int)
+    return correct, scaler.temperature * np.log(threshold / (1 - threshold))
 
 
 def _logistic_correct(Z, y, dev, te):
@@ -151,11 +145,11 @@ def _logistic_correct(Z, y, dev, te):
 def _router_scores(X, c1, c2, l1, tier1_threshold, fold, seed, beta, rng):
     """Escalation scores on the test part for every router. Higher means escalate first."""
     tr, ca, te = fold["train"], fold["cal"], fold["test"]
-    cal = dict(X_cal=X[ca], j1_correct_cal=c1[ca], j2_correct_cal=c2[ca])
-    sadr = SADRGBDTRouter(cost_aware=False, seed=seed).fit(X[tr], c1[tr], c2[tr], **cal)
-    diff01 = JitkrittumDiff01Router(cost_aware=False, seed=seed).fit(X[tr], c1[tr], c2[tr])
-    cascade = CascadeRoutingRouter(cost_aware=False, seed=seed).fit(X[tr], c1[tr], c2[tr], **cal)
-    q1, q2 = cascade.predict_quality_estimates(X[te])
+    cal = X[ca], c1[ca], c2[ca]
+    sadr = SADRRouter(seed).fit(X[tr], c1[tr], c2[tr], *cal)
+    diff01 = Diff01Router(seed).fit(X[tr], c1[tr], c2[tr])
+    cascade = CascadeRoutingRouter(seed).fit(X[tr], c1[tr], c2[tr], *cal)
+    q1, q2 = cascade.predict_quality(X[te])
     return {
         "random": rng.random(len(te)),
         "confidence_thr_centred": threshold_centred_uncertainty(l1[te], tier1_threshold),
@@ -190,12 +184,10 @@ def evaluate(samples, claims, o1, o2, cfg, stages=None, folds=None):
     cv, seeds, stages = cfg["cv"], cfg["cv"]["seeds"], stages or {}
     folds = folds or (lambda seed: make_group_kfold_splits(samples, cv["n_splits"], cv["cal_frac"], seed))
     y = np.array([s.label for s in samples])
-    X, columns = build_feature_table(
-        [s.document for s in samples], claims, o1,
-        ce_logits=stages.get("ce_logits"), bi_cosines=stages.get("bi_cosines"),
-        tier2_costs=np.array([max(1, o.input_tokens) for o in o2], float))
-    X, _ = select_feature_columns(X, columns, ALL_FEATURE_GROUPS)
-    l1, l2 = (np.array([_binary_logits_from_out(o) for o in outs]) for outs in (o1, o2))
+    X = build_feature_table(
+        [s.document for s in samples], claims, o1, np.array([max(1, o.input_tokens) for o in o2], float),
+        ce_logits=stages.get("ce_logits"), bi_cosines=stages.get("bi_cosines"))
+    l1, l2 = (np.array([log_odds(o) for o in outs]) for outs in (o1, o2))
     p1, p2 = (np.array([o.prob_positive for o in outs]) for outs in (o1, o2))
     Z = np.c_[l1, l2]
 
@@ -204,8 +196,8 @@ def evaluate(samples, claims, o1, o2, cfg, stages=None, folds=None):
         rng = np.random.default_rng(seed)
         for fold in folds(seed):
             te, dev = fold["test"], np.concatenate([fold["train"], fold["cal"]])
-            c1, tier1_threshold = _calibrate(l1, y, fold["cal"], cfg["threshold_objective"])
-            c2, _ = _calibrate(l2, y, fold["cal"], cfg["threshold_objective"])
+            c1, tier1_threshold = _calibrate(l1, y, fold["cal"])
+            c2, _ = _calibrate(l2, y, fold["cal"])
 
             # "static" uses one judge or none; "both" always pays for both judges
             tally.add("static:majority", te, (y[te] == round(y[dev].mean())).astype(float))
@@ -278,50 +270,32 @@ def print_summary(tag, out, cfg):
            for m, v in out["harm_weight"]["counts"].items()})
 
 
+def run(inputs, encoders, samples_dir, scores_dir, results_dir, linked=False):
+    cfg = _read(os.path.join(_ROOT, "configs", "validity_protocol.json"))["evaluation"]
+    raw, o1, o2 = load(DATASET, inputs, samples_dir=samples_dir, scores_dir=scores_dir)
+    samples = [VerificationSample(**s) for s in raw["samples"]]
+    if linked:
+        cluster = link_groups({s.group_id: (s.task_type, s.document) for s in samples})
+        for s in samples:
+            s.group_id = cluster[s.group_id]
+    stages = load_encoders(DATASET, [s.sample_id for s in samples], scores_dir) if encoders else None
+    out = {"dataset": DATASET, "inputs": inputs,
+           **summarise(samples, o1, o2, evaluate(samples, raw["eval_claims"], o1, o2, cfg, stages), cfg)}
+    tag = f"{DATASET}.{inputs}" + (".encoders" if encoders else "") + (".linked" if linked else "")
+    write_json(os.path.join(results_dir, tag + ".json"), out, indent=1)
+    print_summary(tag, out, cfg)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("dataset", choices=list(V2_FILES))
-    ap.add_argument("--inputs", choices=("v2", "whole", "sentence"), required=True)
-    ap.add_argument("--objective", choices=("accuracy", "balanced_accuracy"), default="accuracy")
-    ap.add_argument("--subset-v2", action="store_true", help="restrict v3 RAGTruth to the 240 v2 pilot items")
-    ap.add_argument("--encoders", action="store_true",
-                    help="use scripts/extract_encoders.py output, for samples saved without encoder features")
-    ap.add_argument("--task", help="restrict to one task_type")
+    ap.add_argument("--inputs", choices=("sentence", "whole"), default="sentence")
+    ap.add_argument("--encoders", action="store_true", help="give the routers scripts/extract_encoders.py output")
+    ap.add_argument("--linked", action="store_true", help="keep sources that share a passage or business in one fold")
     ap.add_argument("--samples-dir", default=SAMPLES_DIR)
     ap.add_argument("--scores-dir", default=SCORES_DIR)
     ap.add_argument("--results-dir", default=RESULTS_DIR)
-    args = ap.parse_args()
-    cfg = _read(os.path.join(_ROOT, "configs", "validity_protocol.json"))["evaluation"]
-    cfg["threshold_objective"] = args.objective
-
-    if args.inputs == "v2":
-        raw, o1, o2 = load_v2(args.dataset, args.samples_dir)
-    else:
-        raw, o1, o2 = load_v3(args.dataset, args.inputs, samples_dir=args.samples_dir, scores_dir=args.scores_dir)
-    if args.encoders:
-        raw["stages"] = load_encoders(args.dataset, [s["sample_id"] for s in raw["samples"]], args.scores_dir)
-    keep = list(range(len(raw["samples"])))
-    if args.subset_v2:
-        pilot = _read(os.path.join(SAMPLES_DIR, V2_FILES[args.dataset]))["samples"]
-        ids = {s["sample_id"] for s in pilot}
-        keep = [i for i in keep if raw["samples"][i]["sample_id"] in ids]
-    if args.task:
-        keep = [i for i in keep if raw["samples"][i]["task_type"] == args.task]
-    samples = [VerificationSample(**raw["samples"][i]) for i in keep]
-    claims, o1, o2 = ([seq[i] for i in keep] for seq in (raw["eval_claims"], o1, o2))
-    stages = {k: np.array(v, float)[keep] for k, v in raw["stages"].items() if k in ("ce_logits", "bi_cosines")}
-
-    out = {
-        "dataset": args.dataset, "inputs": args.inputs, "objective": args.objective,
-        "task": args.task, "subset_v2": args.subset_v2,
-        **summarise(samples, o1, o2, evaluate(samples, claims, o1, o2, cfg, stages), cfg),
-    }
-    tag = ".".join(filter(None, [
-        args.dataset, args.inputs, args.task, "v2items" if args.subset_v2 else "",
-        "encoders" if args.encoders else "",
-        "" if args.objective == "accuracy" else "balacc"]))
-    write_json(os.path.join(args.results_dir, tag + ".json"), out, indent=1)
-    print_summary(tag, out, cfg)
+    run(**vars(ap.parse_args()))
 
 
 if __name__ == "__main__":
