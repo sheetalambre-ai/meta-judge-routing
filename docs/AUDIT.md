@@ -13,7 +13,7 @@ An AI assistant (Claude) did much of this audit and also wrote much of the code 
 
 ## Version 2: working code, wrong conclusions
 
-The version 2 code and its cached outputs are not published, so readers cannot check the numbers marked †.
+The version 2 code is in this repository's history (commit `b89d0f3`). Its cached model outputs were never published, so readers cannot check the numbers marked †.
 
 1. **The harm-control result was true by construction.** SADR escalates when `P(rescue) - beta * P(harm) > 0`. Raising beta can only shrink that set, so harm must fall, even for random predictions (`test_harm_monotonicity_in_beta_holds_for_random_probabilities`). Policies are now compared at equal escalation counts, where beta = 3 does not help.
 2. **The baseline was handicapped.** Thresholds were tuned for balanced accuracy but scored on accuracy. That made SADR look 6.6 points better than Tier 1. Against the untuned Tier 1 the gain was 0.3 points†.
