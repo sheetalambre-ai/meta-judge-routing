@@ -1,86 +1,56 @@
-# Auto-Judge RAG: Cost-Efficient Meta-Judgment Routing
+# Meta-Judge Routing: Audited Codebase & SADR Framework
 
-A research prototype for a cost-efficient, reliable verification system for Retrieval-Augmented Generation (RAG) pipelines. By dynamically routing answer-verification tasks between a fast, local Small Language Model (SLM) and a high-capacity Large Language Model (LLM), this framework achieves state-of-the-art verification accuracy at a fraction of the token cost.
-
----
-
-## ⚠️ Limitations & Research Notice
-* **Research Project**: This repository is a research prototype and is not intended for out-of-the-box production deployment. 
-* **Preliminary Results**: The experimental results, although statistically significant, are **preliminary** and evaluated on a combined subset of HotpotQA and SQuAD v2.0 (2,000 samples total). Performance may vary when applied to other domains, longer context lengths, or different base RAG architectures.
-* **Oracle Dependency**: The meta-router relies on the LLM (Mistral-7B) acting as a reliable oracle judge. Any bias, halluncination, or prompt brittleness in the LLM judge will propagate to the router's training labels.
-* **Co-Error Failure Mode**: If both the SLM and the LLM make identical evaluation errors, the router cannot recover the correct label (i.e. the system accuracy is bounded by the joint oracle ceiling).
+A research codebase for cost-efficient, uncertainty-aware routing between lightweight Small Language Model (SLM) judges and stronger Tier-2 verification judges.
 
 ---
 
-## Project Status
+## ⚠️ Audit Notice & Historical Results Preservation
 
-| Feature / Component | Status | Description / Notes |
-| :--- | :---: | :--- |
-| **RAG Pipeline (Retriever + Generator)** | **Complete** | Implemented embedding-based retrieval (`all-MiniLM-L6-v2`) and Flan-T5 generation with full batch-processing support. |
-| **SLM Judge** | **Complete** | Deployed NLI-based verification (`DeBERTa-v3-base-mnli-fever-anli`) measuring entailment confidence and uncertainty. |
-| **LLM Judge** | **Complete** | Integrated local Ollama API endpoint (`mistral` 7B) with response-caching mechanisms. |
-| **Meta-Router** | **Complete** | Built Random Forest Classifier routing on entailment, uncertainty, margin of ambiguity, and generation length. |
-| **Evaluation Suite** | **Complete** | Comprehensive test runner (`experiment.py`) checking accuracy, cost, recall, precision, and latency. |
-| **Statistical Significance Testing** | **Complete** | Paired McNemar's test, exact binomial, and bootstrapping scripts (`real_significance.py`) across multiple seeds. |
-| **Ablation Studies** | **Complete** | Assessed the impact of uncertainty and routing features (`ablation.py`). |
-| **Visualization & Reporting** | **Complete** | Generated 8 publication-ready plots (`plotting.py`, `extra-plots.py`) and a comprehensive research paper (`research_paper.md`). |
-| **Production API Wrapper** | *Pending* | Exposing the hybrid router as a FastAPI endpoint for integration into external applications. |
-| **Multi-SLM & Multi-LLM Support** | *Pending* | Dynamic configuration to support multiple local SLMs and cloud-based LLM APIs (GPT-4, Claude) out-of-the-box. |
-| **Online Continual Learning** | *Pending* | Adapting the meta-router weights dynamically based on user feedback or online corrections. |
-| **Evaluation on Out-of-Domain Datasets** | *Pending* | Benchmarking on specialized domains (e.g., medical QA, legal documents). |
+A comprehensive audit (see [AUDIT_REPORT.md](AUDIT_REPORT.md)) identified critical bugs in the original baseline commit (`775e4fa`) that **invalidate its committed headline metrics** (`0.6775` accuracy at `0.1775` cost):
+1. **Inverted NLI label index:** `MoritzLaurer/deberta-v3-base-mnli-fever-anli` maps `{0: entailment, 1: neutral, 2: contradiction}`, but the original `judges.py` read `probs[:, 2]` (*contradiction*) as entailment.
+2. **Constant-zero LLM collapse:** `LLMJudge` swallowed all HTTP/parse errors into `pred = 0` and cached the zeros. Cross-checking `table_failure_analysis.csv` and `table_hard_cases.csv` proves `LLMJudge` predicted `0` on **400/400** test samples.
+3. **Dataset, threshold, and statistical issues:** Sequential `.select(range(1000))` skew, train-only corpus starvation, train/eval SLM threshold mismatch, dropped partial batch, arbitrary `cost_penalty = 0.25`, inconsistent GT F1 thresholds, non-standard normalization, and overlapping multi-seed test pooling.
+
+**Historical artifacts are intentionally preserved unmodified** in the repository root (`full_results.json`, `table_*.csv`, `*_significance_results.csv`, `fig_*.png/pdf`, etc.) for scientific traceability and **must not** be cited as valid results. All corrected scripts write strictly to `results/`.
 
 ---
 
-## Directory Structure
-* `rag.py`: Implements `Retriever` (MiniLM) and `Generator` (Flan-T5) modules.
-* `judges.py`: Core verification classes for the NLI SLM, LLM, and the Random Forest `Router`.
-* `experiment.py`: Main evaluation runner executing baselines and proposed hybrid configurations.
-* `ablation.py`: Executes ablation studies (with/without uncertainty features).
-* `real_significance.py`: Performs statistical significance tests (McNemar, exact binomial, permutation, bootstrap CIs).
-* `plotting.py` & `extra-plots.py`: Generates the figures (Pareto curves, comparison graphs, lambda sweep charts).
-* `research_paper.md`: The draft research paper compiling the findings of this project.
+## Architecture
+
+### 1. Corrected Legacy Prototype (Root Modules)
+- `judges.py` / `models.py`: Dynamic `config.label2id` NLI resolution, strict `RuntimeError` failure handling (no silent `0` fallback), canonical `predict_from_scores()`, SADR ternary default (`mode="sadr"`, `cost_penalty=0.0`), partial-batch flushing.
+- `data.py`: Seeded full-split shuffling, `validation` split default, group-aware splitting (`group_split_data`), and full deduplicated retrieval corpus across all splits.
+- `metrics.py`: Official SQuAD/HotpotQA `normalize()`, edge-case-safe `f1_score()`, `exact_match()`, canonical `GT_F1_THRESHOLD = 0.5` via `is_answer_correct()`.
+- `cache_utils.py`: Atomic UTF-8 JSON cache reads/writes.
+- `significance_test.py` / `real_significance.py`: Overflow-safe exact two-sided McNemar (`binomtest`), centered symmetric paired bootstrap, permutation test, Holm-Bonferroni correction, and non-overlapping `GroupKFold` OOF evaluation.
+- `ablation.py`: Genuine feature-column dropping (`use_unc=False` drops uncertainty instead of zero-filling); writes to `results/`.
+- `plot.py` / `plotting.py` / `extra-plots.py` / `quantitative_analysis.py` / `llm_validation.py`: Import-safe (`if __name__ == "__main__":`) and write strictly to `results/`.
+
+### 2. Modular SADR Research Package (`src/meta_judge/`)
+- `routers.py`: **Signed-Advantage Deferral Routing (SADR)** (`SADRLinearRouter`, `SADRGBDTRouter`, 5-member PyTorch `SADRNeuralEnsembleRouter` with Residual MLP, joint CE + signed-advantage MSE, epistemic uncertainty) with sign-safe cost normalization (`adv / c` for `adv >= 0`, `adv * c` for `adv < 0`) and `predict_route()`, alongside baselines (`RandomRouter`, `RawConfidenceRouter`, `EntropyRouter`, `CalibratedConfidenceRouter`, `ConformalCascadeRouter`, `OneSidedRFRouter`, `OneSidedGBDTRouter`).
+- `judges.py`: `NLIJudge` (chunked, dynamic `label2id`), `MiniCheckJudge`, `GenerativeSLMJudge` (single-forward-pass Yes/No log-odds), and strict `OllamaJudge`.
+- `features.py`: Grouped features (`nli_core`, `cross_family`, `lexical_structural`, `cost_proxy`) for clean ablations.
+- `calibration.py`: `TemperatureScaler`, `OptimalThresholdCalibrator`, `SplitConformalDeferral`, `RiskControlledBudgetCalibrator` (Clopper-Pearson UCB).
+- `data.py`: Unified loaders with strict `group_id` leakage prevention (`StratifiedGroupKFold`) and explicit `allow_noncommercial=False` guard for `PatronusAI/HaluBench` (CC-BY-NC-4.0).
+- `pipeline.py`, `plotting.py`, `stats.py`, `metrics.py`, `config.py`: Zero-leakage OOF evaluation, OOD transfer matrix, ablation suites, Holm-Bonferroni tests, and 300-DPI figures.
 
 ---
 
-## Setup & Installation
+## Licensing & Ethical Data Use
 
-1. **Clone the Repository**:
-   ```bash
-   git clone https://github.com/yourusername/auto-judge-rag.git
-   cd auto-judge-rag
-   ```
-
-2. **Install Dependencies**:
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-3. **Set Up Ollama**:
-   * Install [Ollama](https://ollama.com/) locally.
-   * Pull the Mistral model:
-     ```bash
-     ollama pull mistral
-     ```
-   * Ensure Ollama is running at `http://localhost:11434`.
+- Repository code: **MIT License** ([LICENSE](LICENSE)).
+- Third-party model/dataset licenses and academic-only non-commercial flags: [LICENSES_THIRD_PARTY.md](LICENSES_THIRD_PARTY.md).
+- Literature review (2017–2026), critical novelty evaluation, hypotheses H1–H5, and baseline faithfulness audit: [RESEARCH_FOUNDATION.md](RESEARCH_FOUNDATION.md).
+- Complete real-data benchmark report (5-seed, ablations, OOD transfer, independent raw verification, negative results): [BENCHMARK_REPORT.md](BENCHMARK_REPORT.md).
+- `PatronusAI/HaluBench` (`CC-BY-NC-4.0`) requires explicit `allow_noncommercial=True` opt-in.
 
 ---
 
-## How to Run
+## Setup & Verification
 
-* **Run Baselines & Hybrid Evaluation**:
-  ```bash
-  python experiment.py
-  ```
-* **Run Statistical Significance Suite**:
-  ```bash
-  python real_significance.py
-  ```
-* **Run Ablation Studies**:
-  ```bash
-  python ablation.py
-  ```
-* **Generate Plot Figures**:
-  ```bash
-  python plotting.py
-  python extra-plots.py
-  ```
+```bash
+pip install -r requirements.txt
+pytest -v
+```
+
+*(Running full LLM/MiniCheck extraction requires local Ollama or cached Hugging Face models; see `scripts/extract_features.py` and `scripts/run_experiments.py`.)*

@@ -1,9 +1,10 @@
 import json
+import os
 import requests
 import numpy as np
 from data import prepare_data
 from rag import Retriever, Generator, RAG
-from metrics import f1_score
+from metrics import f1_score, is_answer_correct
 
 OLLAMA_URL = "http://localhost:11434/api/generate"
 MODEL = "mistral"
@@ -28,23 +29,21 @@ Is the answer correct? Reply ONLY with YES or NO.
             json={
                 "model": MODEL,
                 "prompt": prompt,
-                "stream": False
+                "stream": False,
+                "options": {"temperature": 0},
             },
             timeout=30
         )
-
-        out = res.json()["response"].strip().lower()
-
-        if "yes" in out:
-            return 1
-        elif "no" in out:
-            return 0
-        else:
-            return 0
-
+        res.raise_for_status()
+        raw_text = res.json()["response"].strip().lower()
     except Exception as e:
-        print("LLM error:", e)
+        raise RuntimeError(f"Ollama call failed for model={MODEL}: {e}") from e
+
+    if raw_text.startswith("yes"):
+        return 1
+    if raw_text.startswith("no"):
         return 0
+    raise RuntimeError(f"Unparseable Ollama response (expected YES/NO): {raw_text!r}")
 
 
 # -------------------------
@@ -84,7 +83,7 @@ def validate(num_samples=100, seed=42):
         proxy = proxy_llm(out["ans"], out["ctx"])
         real = call_mistral(q, out["ctx"], out["ans"])
 
-        gt_label = int(f1_score(out["ans"], gt) > 0.5)
+        gt_label = is_answer_correct(out["ans"], gt)
 
         proxy_preds.append(proxy)
         real_preds.append(real)
@@ -124,9 +123,12 @@ def validate(num_samples=100, seed=42):
         "mistral_accuracy": float(real_acc)
     }
 
-    json.dump(result, open("llm_validation.json", "w"), indent=2)
+    os.makedirs("results", exist_ok=True)
+    out_path = "results/corrected_llm_validation.json"
+    with open(out_path, "w", encoding="utf-8") as f:
+        json.dump(result, f, indent=2)
 
-    print("\nSaved to llm_validation.json\n")
+    print(f"\nSaved to {out_path}\n")
 
 
 if __name__ == "__main__":

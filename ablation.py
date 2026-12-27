@@ -1,16 +1,17 @@
-import numpy as np
-import random
-import time
-import json
 import io
-import sys
+import json
+import os
+import random
 import re
+import sys
+import time
 
 from data import prepare_data
 from rag import Retriever, Generator, RAG
-from judges import LLMJudge, NLIJudge, Router
+from judges import LLMJudge, NLIJudge, Router, predict_from_scores
 from experiment import run
 from cache_utils import load_cache, save_cache
+from metrics import is_answer_correct
 
 from significance_test import mcnemar_test, paired_bootstrap
 
@@ -73,14 +74,13 @@ ABLATIONS = {
 # ROUTER MOD
 # -------------------------
 class AblationRouter(Router):
-    def __init__(self, config):
-        super().__init__()
-        self.config = config
+    """Router variant that genuinely drops the uncertainty column when disabled."""
 
-    def feat(self, sims, ans_len, entail, uncertainty):
-        if not self.config.get("use_unc", True):
-            uncertainty = 0.0
-        return super().feat(sims, ans_len, entail, uncertainty)
+    def __init__(self, config):
+        use_unc = bool(config.get("use_unc", True))
+        mode = str(config.get("mode", "sadr"))
+        super().__init__(mode=mode, use_uncertainty=use_unc, cost_penalty=0.0)
+        self.config = config
 
 
 # -------------------------
@@ -233,9 +233,12 @@ def run_ablation(seed=42):
         print(f"{name:15} | {a*100:8.1f}% | {c:.2f}")
 
     # =========================
-    # SAVE RESULTS
+    # SAVE RESULTS (preserve historical root full_results.json!)
     # =========================
-    with open("full_results.json", "w") as f:
+    os.makedirs("results", exist_ok=True)
+    out_full = "results/corrected_full_results.json"
+    out_frontier = "results/corrected_frontier.json"
+    with open(out_full, "w", encoding="utf-8") as f:
         json.dump(results, f, indent=2)
 
     frontier = [
@@ -248,10 +251,10 @@ def run_ablation(seed=42):
         for r in results if r["method"] == "best_config"
     ]
 
-    with open("frontier.json", "w") as f:
+    with open(out_frontier, "w", encoding="utf-8") as f:
         json.dump(frontier, f, indent=2)
 
-    print("\n💾 Saved full_results.json + frontier.json")
+    print(f"\n💾 Saved {out_full} + {out_frontier}")
 
     # Save cache files
     save_cache(rag_cache, "rag_cache.json")
@@ -268,20 +271,18 @@ def run_ablation(seed=42):
 
     preds_final, preds_slm, preds_llm, gts = [], [], [], []
 
-    from metrics import f1_score
-
     for item in test:
         q = item["question"]
         gt = item["answer"]
 
         out = rag.forward(q)
 
-        gt_label = int(f1_score(out["ans"], gt) > 0.3)
+        gt_label = is_answer_correct(out["ans"], gt)
 
         entail, unc = slm.score_batch([q], [out["ctx"]], [out["ans"]])
-        entail, unc = entail[0], unc[0]
+        entail, unc = float(entail[0]), float(unc[0])
 
-        slm_pred = int((entail > 0.4) and (unc < 0.35))
+        slm_pred = predict_from_scores(entail, unc)
         llm_pred = llm.judge_cached(q, out["ctx"], out["ans"])
 
         feat = router.feat(out["sims"], out["ans_len"], entail, unc)
