@@ -1,3 +1,5 @@
+> **Superseded.** Kept for the record. The SADR claims here did not hold up: see [the audit](../AUDIT_REPORT.md).
+
 # Complete Benchmark Report: SADR vs. Calibrated, Conformal & Cascade-Routing Baselines
 
 **Date:** 2026-12-20  

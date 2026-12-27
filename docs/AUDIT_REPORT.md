@@ -1,7 +1,9 @@
 # Audit report: Meta-Judge
 
+> Paths below are as they were on 26 December. Since then the v1 scripts moved to `legacy/prototype_v1/`, the SADR study scripts to `legacy/sadr_v2/`, and older reports to `docs/archive/`. `paper/` is a withdrawn draft and is not published here.
+
 Date: 2026-12-26. Scope: the uncommitted v2 project on top of commit `775e4fa`.
-The earlier audit of the v1 prototype is kept at [docs/archive/AUDIT_REPORT_2026-12-20_legacy.md](docs/archive/AUDIT_REPORT_2026-12-20_legacy.md). Its main findings (inverted NLI label, constant-zero judge) still stand and are not repeated here.
+The earlier audit of the v1 prototype is kept at [docs/archive/AUDIT_REPORT_2026-12-20_legacy.md](archive/AUDIT_REPORT_2026-12-20_legacy.md). Its main findings (inverted NLI label, constant-zero judge) still stand and are not repeated here.
 
 ## Conclusion
 
@@ -63,7 +65,7 @@ Sentence splitting mattered most. Removing the truncation alone changed Tier-2 A
 | HaluEval-QA, 400 items | 0.7608 (Tier 1 logistic) | 0.7350 | 0.7408 | 0.7565 | 0.7555 | 0.7562 | -0.005 [-0.024, +0.016] |
 | Fixed-RAG-QA, 200 items (diagnostic) | 0.6750 (Tier 2 raw) | 0.6350 | 0.6605 | 0.6580 | 0.6655 | 0.6585 | -0.017 [-0.075, +0.042] |
 
-- **Correction, 27 December:** the RAGTruth row was run without the two encoder features. With them, SADR minus the best baseline is -0.014 [-0.043, +0.013]. The conclusion is unchanged. See [docs/HOLDOUT_PREFREEZE_AUDIT.md](docs/HOLDOUT_PREFREEZE_AUDIT.md).
+- **Correction, 27 December:** the RAGTruth row was run without the two encoder features. With them, SADR minus the best baseline is -0.014 [-0.043, +0.013]. The conclusion is unchanged. See [docs/HOLDOUT_PREFREEZE_AUDIT.md](HOLDOUT_PREFREEZE_AUDIT.md).
 - **No router beats the best simple baseline.** Over all 15 configurations there are 300 router comparisons. One is above the baseline (SADR at 50% on the 240-item subset: +0.033 [+0.006, +0.061]) and 37 are below. That single result reverses on the full 450 items (-0.015 [-0.035, +0.005]).
 - **SADR does beat random escalation** in all three rows. The routing signal is real, but small.
 - **SADR is not better than plain confidence routing** in any of the three rows once confidence is centred on the actual threshold.
@@ -165,8 +167,10 @@ See [NOVELTY_ASSESSMENT.md](NOVELTY_ASSESSMENT.md).
 - Judge code exists in three places, and retrieval code in two.
 - `update_json.py:4` reads `your_log.txt`, which does not exist.
 - `requirements.txt` gives ranges only; there is no lock file.
-- All of v2 is uncommitted, so one accident could lose it.
+- All of v2 was uncommitted, so one accident could have lost it. Fixed on 27 December.
 - The repository URL in `paper/main.tex` was not checked against the intended account.
+
+- **Added 27 December:** RAGTruth QA answers are scored as "Question: ... Answer: ...". In 5 of 150 QA items the question became a claim of its own. AUROC is unchanged to within 0.001, so the results stand.
 
 ## Security and licensing
 

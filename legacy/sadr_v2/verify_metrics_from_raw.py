@@ -16,7 +16,7 @@ from scipy.stats import binomtest
 from sklearn.metrics import roc_auc_score
 
 
-_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _BDIR = os.path.join(_ROOT, "results", "benchmark")
 BUDGETS = [0.0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
 

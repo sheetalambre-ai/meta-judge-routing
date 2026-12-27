@@ -1,3 +1,5 @@
+> **Superseded.** Kept for the record. The SADR claims here did not hold up: see [the audit](../AUDIT_REPORT.md).
+
 # Research Foundation: Literature Review, Novelty Critique, Hypotheses & Baseline Faithfulness
 
 **Last Verified:** 2026-12-20  

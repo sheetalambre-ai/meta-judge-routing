@@ -5,8 +5,8 @@ __pycache__/
 
 # Caching and local data (very large, expensive to regenerate)
 *_cache.json
-cache/
-results/
+/cache/
+/results/
 probe_*.json
 frontier.json
 proxydev_frontier.json

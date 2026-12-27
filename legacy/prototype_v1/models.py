@@ -16,7 +16,6 @@ from typing import Dict, Sequence, Tuple
 
 import torch
 import torch.nn.functional as F
-from openai import OpenAI
 from transformers import AutoModelForSequenceClassification, AutoTokenizer, pipeline
 
 from judges import resolve_nli_label_indices
@@ -60,6 +59,8 @@ class LLMJudge:
             raise RuntimeError(
                 "OPENROUTER_API_KEY is not set; refusing to initialize remote LLMJudge."
             )
+        from openai import OpenAI  # optional: only this remote judge needs it
+
         self.client = OpenAI(
             api_key=api_key,
             base_url="https://openrouter.ai/api/v1",
