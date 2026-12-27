@@ -2,8 +2,7 @@
 
     python scripts/calibrate_cascade.py --samples-dir DIR --scores-dir DIR
 
-The held-out estimate of this rule is the `confidence_thr_centred` row of the benchmark. The agreement
-printed here is measured on the calibration data itself, so it is optimistic and is not a result.
+Cross-validated estimates of the resulting decisions come from scripts/evaluate_judgments.py.
 """
 
 from __future__ import annotations
@@ -15,39 +14,31 @@ import numpy as np
 
 import run_validity_benchmark as benchmark
 from extract_symmetric import SAMPLES_DIR, SCORES_DIR, write_json
-from meta_judge.calibration import TemperatureScaler, best_accuracy_threshold
+from meta_judge.calibration import OBJECTIVES, fit_log_odds_threshold
 
 SETTINGS = os.path.join(benchmark._ROOT, "src", "meta_judge", "cascade_settings.json")
-
-
-def fit_threshold(log_odds, y):
-    scaler = TemperatureScaler().fit(log_odds, y)
-    t = best_accuracy_threshold(scaler.transform(log_odds), y)
-    return float(scaler.temperature * np.log(t / (1 - t)))
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--samples-dir", default=SAMPLES_DIR)
     ap.add_argument("--scores-dir", default=SCORES_DIR)
-    ap.add_argument("--escalate", type=float, default=0.30, help="share of development items to escalate")
+    ap.add_argument("--escalate", type=float, default=0.30, help="share of development items to treat as close calls")
+    ap.add_argument("--objective", choices=OBJECTIVES, default="balanced_accuracy")
     ap.add_argument("--out", default=SETTINGS)
     args = ap.parse_args()
     raw, o1, o2 = benchmark.load("ragtruth_dev", "sentence", samples_dir=args.samples_dir,
                                     scores_dir=args.scores_dir)
     y = np.array([s["label"] for s in raw["samples"]])
     l1, l2 = (np.array([benchmark.log_odds(o) for o in outs]) for outs in (o1, o2))
-    t1, t2 = fit_threshold(l1, y), fit_threshold(l2, y)
+    t1, t2 = (fit_log_odds_threshold(l, y, args.objective) for l in (l1, l2))
     margin = float(np.quantile(np.abs(l1 - t1), args.escalate))
-    escalated = np.abs(l1 - t1) < margin
-    verdict = np.where(escalated, l2 >= t2, l1 >= t1)
     write_json(args.out, {
         "tier1_threshold": round(t1, 4), "tier2_threshold": round(t2, 4), "escalation_margin": round(margin, 4),
+        "objective": args.objective, "close_calls_share": args.escalate,
         "calibrated_on": "RAGTruth development sample, 450 items, sentence-level input",
-        "escalated_share": round(float(escalated.mean()), 3),
     }, indent=2)
-    print(f"tier1 {t1:.3f}, tier2 {t2:.3f}, margin {margin:.3f}, escalated {escalated.mean():.1%}, "
-          f"in-sample accuracy {(verdict == y).mean():.4f} (optimistic)")
+    print(f"tier1 {t1:.3f}, tier2 {t2:.3f}, margin {margin:.3f}")
 
 
 if __name__ == "__main__":

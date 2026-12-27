@@ -1,4 +1,7 @@
-"""Command line: python -m meta_judge check --document source.txt --answer "..." """
+"""Command line: python -m meta_judge check --document source.txt --answer "..."
+
+Exit codes: 0 supported, 1 not supported, 2 error (no verdict), 3 indeterminate.
+"""
 
 from __future__ import annotations
 
@@ -7,6 +10,7 @@ import json
 import sys
 
 from meta_judge.cascade import MODES, Cascade, CascadeSettings
+from meta_judge.judgment import Judgment
 
 
 def _read(value: str) -> str:
@@ -16,10 +20,18 @@ def _read(value: str) -> str:
         return f.read()
 
 
+EXIT_CODES = {Judgment.SUPPORTED: 0, Judgment.INDETERMINATE: 3}  # every other judgment exits with 1
+
+
 def render(verdict) -> str:
-    lines = [f"{'SUPPORTED' if verdict.supported else 'NOT SUPPORTED'}  (decided by {verdict.decided_by}"
+    def label(judgment):
+        return judgment.value.upper().replace("_", " ")
+
+    lines = [f"{label(verdict.judgment)}  (decided by {verdict.decided_by}"
              f"{', escalated' if verdict.escalated else ''}, {verdict.latency_ms:.0f} ms)"]
-    lines += [f"  [{'ok' if s.supported else '??'}] {s.text}" for s in verdict.sentences]
+    lines += [f"  [{label(s.judgment)}] {s.text}"
+              f"{'  (another part of the source may conflict)' if s.conflicting_evidence else ''}"
+              for s in verdict.sentences]
     return "\n".join(lines)
 
 
@@ -41,11 +53,11 @@ def main(argv=None) -> int:
         text = args.answer if args.answer is not None else _read(args.answer_file)
         cascade = Cascade(CascadeSettings.load(args.settings), download=not args.offline)
         verdict = cascade.check(document, text, args.mode)
-    except (OSError, ValueError) as error:
-        print(f"error: {error}", file=sys.stderr)
+    except Exception as error:  # an uncaught one would exit with 1, which means "not supported"
+        print(f"error: {type(error).__name__}: {error}", file=sys.stderr)
         return 2
     print(json.dumps(verdict.to_dict(), indent=2, ensure_ascii=False) if args.json else render(verdict))
-    return 0 if verdict.supported else 1
+    return EXIT_CODES.get(verdict.judgment, 1)
 
 
 if __name__ == "__main__":
