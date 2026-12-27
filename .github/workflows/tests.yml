@@ -1,0 +1,44 @@
+name: tests
+
+on:
+  push:
+    branches: [main, evaluation-reliability]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+      - run: pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r requirements.txt && pip install --no-deps -e .
+      - run: pytest
+      - name: Reproduce the main result from the saved judge scores
+        run: python scripts/reproduce.py
+
+  live-tool:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+      - run: pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r requirements.txt && pip install --no-deps -e .
+      - name: Download both judges and check the README examples
+        run: |
+          meta-judge check --document examples/source.txt --answer-file examples/answer_supported.txt
+          code=0
+          meta-judge check --document examples/source.txt --answer-file examples/answer_unsupported.txt || code=$?
+          test "$code" -eq 1

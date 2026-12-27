@@ -1,0 +1,31 @@
+{
+  "protocol": "validity_v3",
+  "frozen_on": "2026-12-26",
+  "status": "Frozen before any v3 judge output was generated. The v2 pilot outputs HAD already been inspected, so v3 results on the development sample are exploratory, not confirmatory.",
+  "development_data": {
+    "ragtruth_dev": "cache/extracted/ragtruth.json (450 items, 303 source groups of the RAGTruth test split)",
+    "halueval_qa": "cache/extracted/pilot_halueval_qa.json (400 items)",
+    "fixed_rag_qa": "cache/extracted/pilot_fixed_rag_qa.json (200 items; diagnostic only: 152/200 items share one passage-connected component, so passage-disjoint CV is impossible)"
+  },
+  "confirmatory_holdout": "RAGTruth test-split items whose group_id is absent from ragtruth_dev. Do not score or inspect before the analysis code is final.",
+  "input_policy": {
+    "document": "Full document, token-window chunks, identical chunk text for both judges",
+    "max_tokens": 512, "chunk_overlap_tokens": 64,
+    "claim_conditions": ["whole", "sentence"],
+    "aggregation": "max over chunks, then min over claim sentences",
+    "primary_condition": {"ragtruth_dev": "sentence", "halueval_qa": "whole", "fixed_rag_qa": "whole"}
+  },
+  "evaluation": {
+    "threshold_objective": "accuracy",
+    "cv": {"n_splits": 5, "cal_frac": 0.25, "seeds": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]},
+    "budgets": [0.1, 0.2, 0.3, 0.5],
+    "primary_budget": 0.3,
+    "primary_router": "sadr_gbdt",
+    "primary_comparator": "best static baseline by mean accuracy",
+    "budget_unit": "fraction of items escalated, matched per fold",
+    "harm_weight": 3.0,
+    "ci": "95% percentile bootstrap over source groups on per-item correctness averaged over CV seeds",
+    "n_boot": 5000
+  },
+  "decision_rule": "A router claim is supported only if the group-bootstrap CI of (router - best static baseline) excludes 0 at the primary budget. A harm claim is supported only at matched escalation count, against the beta=1 ranking and the independent plug-in."
+}

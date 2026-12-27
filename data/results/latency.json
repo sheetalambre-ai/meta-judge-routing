@@ -1,0 +1,23 @@
+{
+  "n_items": 100,
+  "escalated_share": 0.3,
+  "device": "NVIDIA GeForce RTX 3050 6GB Laptop GPU",
+  "latency_ms": {
+    "cascade": {
+      "mean": 796.0,
+      "median": 485.0,
+      "p95": 2525.1
+    },
+    "tier1": {
+      "mean": 426.8,
+      "median": 371.4,
+      "p95": 1015.0
+    },
+    "tier2": {
+      "mean": 1104.7,
+      "median": 974.7,
+      "p95": 2673.5
+    }
+  },
+  "cascade_mean_over_tier2_mean": 0.721
+}
