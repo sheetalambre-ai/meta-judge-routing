@@ -48,7 +48,7 @@ REQUIRED = [
     "scripts/build_holdout.py", "scripts/extract_encoders.py", "scripts/extract_symmetric.py",
     "scripts/ragtruth_source.py",
     "scripts/run_holdout.py", "scripts/run_validity_benchmark.py",
-    "src/meta_judge/holdout.py", "src/meta_judge/validity.py",
+    "src/meta_judge/holdout.py", "src/meta_judge/scoring.py", "src/meta_judge/validity.py",
 ]
 APPROVAL = "configs/holdout_approval.json"  # {"approved_by", "approved_on", "frozen_commit"}
 OUT_DIR = os.path.join(_ROOT, "results", "holdout_v1")

@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.join(_ROOT, "src"))
 
 import numpy as np
 
+from meta_judge.scoring import LOGIT_ORDER, load_judge, model_path, score_pairs
 from meta_judge.validity import split_claim_sentences, token_window_chunks
 
 # dataset name -> (sample file, claim conditions)
@@ -33,8 +34,6 @@ SOURCES = {
 }
 SAMPLES_DIR = os.path.join(_ROOT, "cache", "extracted")
 SCORES_DIR = os.path.join(_ROOT, "cache", "extracted_v3")
-NLI_ID = "MoritzLaurer/deberta-v3-base-mnli-fever-anli"
-LOGIT_ORDER = {"nli": ["entail", "neutral", "contra"], "minicheck": ["unsupported", "supported"]}
 # Measured on an RTX 3050 Laptop 6GB with float16 autocast, batch size 8, sentence-level RAGTruth
 PAIRS_PER_SECOND = {"nli": 34.0, "minicheck": 11.0}
 
@@ -51,43 +50,6 @@ def build_pairs(sample_path, conditions, tokenizer):
                 for chunk in token_window_chunks(sample["document"], unit, tokenizer):
                     pairs.append((i, condition, k, chunk, unit))
     return raw["samples"], pairs
-
-
-def load_judge(name):
-    """Return the judge and the model's column order for `LOGIT_ORDER[name]`."""
-    from meta_judge.judges import MiniCheckJudge, NLIJudge
-
-    if name == "nli":
-        judge = NLIJudge(local_files_only=True)
-        idx = judge.label_indices
-        return judge, [idx["entailment"], idx["neutral"], idx["contradiction"]]
-    judge = MiniCheckJudge(local_files_only=True)
-    return judge, [judge.neg_idx, judge.pos_idx]
-
-
-def score_pairs(judge, columns, pairs, batch_size):
-    """Return logits, token counts and the number of truncated pairs, in the order of `pairs`."""
-    import torch
-
-    use_amp = str(judge.device).startswith("cuda")
-    by_length = sorted(range(len(pairs)), key=lambda j: len(pairs[j][3]) + len(pairs[j][4]))
-    logits = np.zeros((len(pairs), len(columns)))
-    tokens = np.zeros(len(pairs), dtype=int)
-    n_truncated = 0
-    for start in range(0, len(by_length), batch_size):
-        idx = by_length[start:start + batch_size]
-        chunks, claims = [pairs[j][3] for j in idx], [pairs[j][4] for j in idx]
-        full = judge.tokenizer(chunks, claims, truncation=False)["input_ids"]
-        n_truncated += sum(len(ids) > judge.max_length for ids in full)
-        enc = judge.tokenizer(chunks, claims, return_tensors="pt", padding=True, truncation=True,
-                              max_length=judge.max_length).to(judge.device)
-        with torch.inference_mode(), torch.autocast("cuda", dtype=torch.float16, enabled=use_amp):
-            batch = judge.model(**enc).logits.float().cpu().numpy()
-        if not np.isfinite(batch).all():
-            raise RuntimeError(f"Non-finite logits in the batch starting at {start}")
-        logits[idx] = batch[:, columns]
-        tokens[idx] = enc["attention_mask"].sum(1).cpu().numpy()
-    return logits, tokens, n_truncated
 
 
 def write_json(path, obj, **kwargs):
@@ -112,10 +74,9 @@ def main(argv=None, sources=None) -> None:
         ap.error("--judge is required unless --estimate is given")
 
     from transformers import AutoTokenizer
-    from meta_judge.judges import resolve_model_path
 
     # One shared tokenizer decides the chunks, so both judges receive the same text.
-    tokenizer = AutoTokenizer.from_pretrained(resolve_model_path(NLI_ID), local_files_only=True)
+    tokenizer = AutoTokenizer.from_pretrained(model_path("nli"), local_files_only=True)
     work = {}
     for name in args.datasets:
         file_name, conditions = sources[name]

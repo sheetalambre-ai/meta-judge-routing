@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "meta-judge-routing"
-version = "0.2.0"
-description = "Signed-Advantage Deferral Routing (SADR) for cost-efficient, calibrated SLM-to-LLM judge cascades"
+version = "0.3.0"
+description = "Check answers against a source with a two-tier judge cascade, and evaluate such cascades honestly"
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.10"
@@ -13,29 +13,32 @@ authors = [
     {name = "Sheetal Ambre"}
 ]
 dependencies = [
-    "numpy>=1.24",
+    "numpy>=1.24,<2.0",
     "pandas>=2.0",
     "scipy>=1.10",
     "scikit-learn>=1.3",
     "lightgbm>=4.0",
     "torch>=2.1",
-    "transformers>=4.40",
-    "datasets>=2.18",
-    "sentence-transformers>=2.6",
+    "transformers>=4.40,<5",
+    "datasets>=2.18,<3",
+    "sentence-transformers>=2.6,<4",
     "matplotlib>=3.7",
-    "seaborn>=0.12",
-    "tqdm>=4.65",
     "requests>=2.31",
-    "PyYAML>=6.0",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=7.4"]
+
+[project.scripts]
+meta-judge = "meta_judge.__main__:main"
+
+[tool.setuptools.package-data]
+meta_judge = ["cascade_settings.json"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
+pythonpath = ["src", "scripts"]
 addopts = "-q"

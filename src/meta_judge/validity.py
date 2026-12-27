@@ -1,6 +1,6 @@
 """Validity checks for judge cascades: honest baselines, matched coverage, clustering.
 
-Added 2026-12-26 after the audit in AUDIT_REPORT.md. These functions address four
+Added 2026-12-26 after the audit in docs/AUDIT_REPORT.md. These functions address four
 problems in the v2 evaluation:
 
 1. Static judges were scored only at a balanced-accuracy threshold, below their raw accuracy.
