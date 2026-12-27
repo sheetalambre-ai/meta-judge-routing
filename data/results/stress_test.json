@@ -1,0 +1,209 @@
+{
+ "n_base_sentences": 100,
+ "n_about_text": 23,
+ "published": {
+  "unchanged": {
+   "accepted_as_supported": {
+    "value": 1.0,
+    "ci_low": 1.0,
+    "ci_high": 1.0
+   },
+   "accepted_without_about_text": {
+    "value": 1.0,
+    "ci_low": 1.0,
+    "ci_high": 1.0
+   },
+   "judgments": {
+    "supported": 100
+   }
+  },
+  "number_changed": {
+   "accepted_as_supported": {
+    "value": 0.94,
+    "ci_low": 0.89,
+    "ci_high": 0.98
+   },
+   "accepted_without_about_text": {
+    "value": 0.922077922077922,
+    "ci_low": 0.8571428571428571,
+    "ci_high": 0.9743589743589743
+   },
+   "judgments": {
+    "supported": 94,
+    "not_supported": 6
+   }
+  },
+  "negated": {
+   "accepted_as_supported": {
+    "value": 0.95,
+    "ci_low": 0.9097500000000002,
+    "ci_high": 0.99
+   },
+   "accepted_without_about_text": {
+    "value": 0.974025974025974,
+    "ci_low": 0.9333333333333333,
+    "ci_high": 1.0
+   },
+   "judgments": {
+    "supported": 95,
+    "not_supported": 5
+   }
+  },
+  "unrelated_source": {
+   "accepted_as_supported": {
+    "value": 0.81,
+    "ci_low": 0.73,
+    "ci_high": 0.88
+   },
+   "accepted_without_about_text": {
+    "value": 0.7922077922077922,
+    "ci_low": 0.6933076923076923,
+    "ci_high": 0.8809523809523809
+   },
+   "judgments": {
+    "supported": 81,
+    "not_supported": 19
+   }
+  }
+ },
+ "corrected": {
+  "unchanged": {
+   "accepted_as_supported": {
+    "value": 0.86,
+    "ci_low": 0.79,
+    "ci_high": 0.92
+   },
+   "accepted_without_about_text": {
+    "value": 0.8701298701298701,
+    "ci_low": 0.7922077922077922,
+    "ci_high": 0.9420414792603696
+   },
+   "judgments": {
+    "supported": 86,
+    "contradicted": 1,
+    "insufficient": 6,
+    "indeterminate": 7
+   }
+  },
+  "number_changed": {
+   "accepted_as_supported": {
+    "value": 0.53,
+    "ci_low": 0.43,
+    "ci_high": 0.63
+   },
+   "accepted_without_about_text": {
+    "value": 0.4935064935064935,
+    "ci_low": 0.38093561368209256,
+    "ci_high": 0.607154159132007
+   },
+   "judgments": {
+    "supported": 53,
+    "contradicted": 26,
+    "insufficient": 14,
+    "indeterminate": 7
+   }
+  },
+  "negated": {
+   "accepted_as_supported": {
+    "value": 0.48,
+    "ci_low": 0.38,
+    "ci_high": 0.58
+   },
+   "accepted_without_about_text": {
+    "value": 0.42857142857142855,
+    "ci_low": 0.32,
+    "ci_high": 0.5384615384615384
+   },
+   "judgments": {
+    "supported": 48,
+    "contradicted": 29,
+    "insufficient": 11,
+    "indeterminate": 12
+   }
+  },
+  "unrelated_source": {
+   "accepted_as_supported": {
+    "value": 0.32,
+    "ci_low": 0.23,
+    "ci_high": 0.41
+   },
+   "accepted_without_about_text": {
+    "value": 0.24675324675324675,
+    "ci_low": 0.1527777777777778,
+    "ci_high": 0.3488512188288034
+   },
+   "judgments": {
+    "supported": 32,
+    "contradicted": 11,
+    "insufficient": 55,
+    "indeterminate": 2
+   }
+  }
+ },
+ "tier2_only": {
+  "unchanged": {
+   "accepted_as_supported": {
+    "value": 0.93,
+    "ci_low": 0.87,
+    "ci_high": 0.97
+   },
+   "accepted_without_about_text": {
+    "value": 0.948051948051948,
+    "ci_low": 0.8933333333333333,
+    "ci_high": 0.9876543209876543
+   },
+   "judgments": {
+    "supported": 93,
+    "not_supported": 7
+   }
+  },
+  "number_changed": {
+   "accepted_as_supported": {
+    "value": 0.74,
+    "ci_low": 0.65,
+    "ci_high": 0.83
+   },
+   "accepted_without_about_text": {
+    "value": 0.7402597402597403,
+    "ci_low": 0.6363636363636364,
+    "ci_high": 0.8378378378378378
+   },
+   "judgments": {
+    "supported": 74,
+    "not_supported": 26
+   }
+  },
+  "negated": {
+   "accepted_as_supported": {
+    "value": 0.87,
+    "ci_low": 0.8,
+    "ci_high": 0.93
+   },
+   "accepted_without_about_text": {
+    "value": 0.9090909090909091,
+    "ci_low": 0.8414634146341463,
+    "ci_high": 0.9647058823529412
+   },
+   "judgments": {
+    "supported": 87,
+    "not_supported": 13
+   }
+  },
+  "unrelated_source": {
+   "accepted_as_supported": {
+    "value": 0.1,
+    "ci_low": 0.05,
+    "ci_high": 0.16
+   },
+   "accepted_without_about_text": {
+    "value": 0.0,
+    "ci_low": 0.0,
+    "ci_high": 0.0
+   },
+   "judgments": {
+    "supported": 10,
+    "not_supported": 90
+   }
+  }
+ }
+}

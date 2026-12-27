@@ -64,20 +64,30 @@ def development_ids(revision):
     return ids
 
 
-def load_labels(ids, revision):
-    """Labels for `ids` only (1 = supported). Rows are chosen by id before a label column is read."""
+def _load_label_counts(ids, revision):
+    """{id: {"baseless_info": n, "evident_conflict": n}} for `ids` only, chosen by id before a label is read."""
     wanted, out = set(ids), {}
     column = "hallucination_labels_processed"
     for split in ("train", "test"):
         ds = _load_split(split, revision, ["id", column])
         rows = [(i, sample_id(split, row_id)) for i, row_id in enumerate(ds["id"])]
         rows = [(i, sid) for i, sid in rows if sid in wanted]
-        for (_, sid), row in zip(rows, ds.select([i for i, _ in rows])):
-            errors = row[column]
-            out[sid] = int(errors["baseless_info"] == 0 and errors["evident_conflict"] == 0)
+        out.update((sid, row[column]) for (_, sid), row in zip(rows, ds.select([i for i, _ in rows])))
     if set(out) != wanted:
         raise SystemExit("some requested items have no label")
     return out
+
+
+def load_labels(ids, revision):
+    """Labels for `ids` only (1 = supported: annotators marked no baseless and no conflicting span)."""
+    return {sid: int(n["baseless_info"] == 0 and n["evident_conflict"] == 0)
+            for sid, n in _load_label_counts(ids, revision).items()}
+
+
+def development_error_types(revision):
+    """{id: "supported" | "conflict" | "baseless"} for the development sample. Any conflict counts as conflict."""
+    return {sid: "conflict" if n["evident_conflict"] else "baseless" if n["baseless_info"] else "supported"
+            for sid, n in _load_label_counts(development_ids(revision), revision).items()}
 
 
 def development_samples(revision):
