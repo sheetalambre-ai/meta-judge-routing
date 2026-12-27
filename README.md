@@ -1,6 +1,6 @@
 # Meta-Judge: when is a second opinion worth paying for?
 
-[![tests](https://github.com/sheetalambre-ai/meta-judge-routing/actions/workflows/tests.yml/badge.svg?branch=improve/honest-evaluation)](https://github.com/sheetalambre-ai/meta-judge-routing/actions/workflows/tests.yml)
+[![tests](https://github.com/sheetalambre-ai/meta-judge-routing/actions/workflows/tests.yml/badge.svg)](https://github.com/sheetalambre-ai/meta-judge-routing/actions/workflows/tests.yml)
 
 Checks whether an AI-generated answer is supported by its source document. A small model judges every answer, and a larger model rechecks only the uncertain ones.
 
@@ -8,7 +8,7 @@ The project also asks whether that routing actually helps, and the honest answer
 
 ## Main result
 
-![Accuracy by escalation share, and gap to Tier 2 by training size](docs/images/results.png)
+![Accuracy by share of answers escalated, for four routers and Tier 2 alone](docs/images/results.png)
 
 450 human-labelled RAGTruth answers, 10 cross-validation seeds, 95% intervals over source documents:
 
@@ -22,19 +22,19 @@ The project also asks whether that routing actually helps, and the honest answer
 | Confidence rule, 30% | 70.8% | −1.9 points [−4.9, +1.0] |
 | Random 30% | 68.7% | −4.0 points [−6.8, −1.2] |
 
-- **Routing carries real signal:** SADR beats random escalation by 2.5 points [1.0, 4.0].
-- **No router beats Tier 2 alone.** This is also true on HaluEval, where the smaller judge is the better one.
-- **It is faster:** on 45 single requests the live cascade took 76% of Tier 2's average time.
-- **Open question:** the learned routers were still improving with more training data (right panel). A larger locked test is ready but **has not been run**.
+- **No router beats Tier 2 alone.** All three intervals include zero, and the point estimates are negative.
+- **Routing still carries real signal:** SADR beats random escalation by 2.5 points [1.0, 4.0].
+- **The routers are not distinguishable from each other.** Changing how items are assigned to folds moves these gaps by about a point.
+- **It is faster:** on 100 single answers the live cascade took 72% of Tier 2's average time (0.80 s against 1.10 s on a laptop RTX 3050).
 
-These are development results, not a final test.
+These are exploratory results on data used while building the method. A larger locked test is written down in advance but **has not been run**.
 
 ## Try it
 
 Python 3.10, about 3 GB of disk for the models. A GPU helps but is not required.
 
 ```bash
-git clone -b improve/honest-evaluation https://github.com/sheetalambre-ai/meta-judge-routing
+git clone https://github.com/sheetalambre-ai/meta-judge-routing
 cd meta-judge-routing
 pip install -r requirements.txt
 pip install --no-deps -e .
@@ -74,28 +74,27 @@ A sentence is supported if any window of the source supports it. An answer is su
 
 | Path | Contents |
 |---|---|
-| `src/meta_judge/cascade.py` | Live cascade and command line |
-| `src/meta_judge/scoring.py` | Pinned models, shared input windows, batched scoring |
-| `src/meta_judge/routers.py` | SADR, Diff-01, Cascade Routing, confidence and other routers |
+| `src/meta_judge/cascade.py`, `scoring.py` | The live tool: decision rule, pinned models, batched scoring |
+| `src/meta_judge/routers.py` | SADR, Diff-01 and Cascade Routing |
 | `src/meta_judge/validity.py` | Matched escalation counts, clustered intervals, leakage checks |
-| `scripts/` | Experiments, calibration, reproduction and the locked hold-out runner |
-| `data/` | Judge scores for the development items and the result files behind this page |
-| `docs/` | [Audit](docs/AUDIT_REPORT.md), [prior work](docs/NOVELTY_ASSESSMENT.md), [experiment plan](docs/EXPERIMENT_PLAN.md), [hold-out audit](docs/HOLDOUT_PREFREEZE_AUDIT.md) |
-| `legacy/` | Two earlier versions, kept with an explanation of why their results are invalid |
+| `scripts/` | Benchmark, reproduction, calibration and the locked hold-out runner |
+| `data/` | Judge scores for the development items and the results on this page |
+| `docs/AUDIT.md` | What was wrong before, prior work, leakage checks and hold-out status |
+| `legacy/` | The first prototype, unchanged. Its results are invalid |
 
 ## What went wrong, and what it taught me
 
-The first version claimed 67.75% accuracy at 18% of the cost. Auditing my own work showed that number was meaningless, and that the second version had subtler problems.
+The first version claimed 67.75% accuracy at 18% of the cost. That number was meaningless, and the second version had subtler problems.
 
 | Mistake | Effect | Fix |
 |---|---|---|
-| Read the NLI model's "contradiction" output as "supported" | Tier 1 scored worse than chance | Look labels up by name, with a regression test |
-| Turned LLM request errors into a "0" verdict | The LLM judge said "0" on all 400 test items | Fail loudly, never cache errors |
-| Tuned the baseline for one metric and scored it on another | A 6.6-point "gain" that shrank to 0.3 against the plain baseline | Report majority, raw and tuned baselines |
-| Scored whole answers as one claim | Tier 2 AUROC of 0.69 instead of 0.78 on the same 240 items | Score each sentence |
+| Read the NLI model's "contradiction" output as "supported" | Tier 1's scores were inverted | Look labels up by name, with a regression test |
+| Turned LLM request errors into a "0" verdict | The LLM judge said "0" on all 400 test items | Fail loudly |
+| Scored whole answers as one claim | Tier 2 AUROC of 0.70 instead of 0.80 | Score each sentence |
+| Tuned the baseline for one metric and scored it on another | SADR looked much better than it was | Tune for the reported metric |
 | Compared harm between policies that escalate different amounts | A "result" that holds even for random numbers | Compare at equal escalation counts |
 
-My router, SADR, is also **not new**: a December 2026 paper describes the same rescue/harm weighting. Details are in the [prior-work review](docs/NOVELTY_ASSESSMENT.md).
+SADR is also **not new**: a December 2026 paper weighs rescues against harms in the same way. The [audit](docs/AUDIT.md) has the evidence.
 
 ## Reproduce
 
@@ -104,20 +103,20 @@ pytest                          # no model downloads needed
 python scripts/reproduce.py     # CPU only; downloads RAGTruth and refits every router
 ```
 
-`reproduce.py` starts from saved judge scores and fails if accuracy differs from the committed result by more than 0.5 points.
+`reproduce.py` starts from saved judge scores and compares 144 accuracies, AUROCs and intervals with the committed result. It fails if any differs by more than 0.005. CI runs it on every pull request.
 
 <details>
 <summary>Rescore from scratch (GPU recommended, about 15 minutes on an RTX 3050)</summary>
 
 ```bash
 python -c "from meta_judge.scoring import MODELS, model_path; [model_path(m, download=True) for m in MODELS]"
+python -c "from huggingface_hub import snapshot_download as get; get('cross-encoder/ms-marco-MiniLM-L-6-v2', revision='233902d25c440f23af6f7d6e94d2946bac0bee0a'); get('BAAI/bge-small-en-v1.5', revision='5c38ec7c405ec4b44b94cc5a9bb96e735b38267a')"
 python scripts/reproduce.py --samples-out work
-python scripts/extract_symmetric.py --judge nli       --datasets ragtruth_dev --samples-dir work --scores-dir work
-python scripts/extract_symmetric.py --judge minicheck --datasets ragtruth_dev --samples-dir work --scores-dir work
-python scripts/run_validity_benchmark.py ragtruth_dev --inputs sentence --samples-dir work --scores-dir work --results-dir work
+python scripts/extract_symmetric.py --judge nli       --samples-dir work --scores-dir work
+python scripts/extract_symmetric.py --judge minicheck --samples-dir work --scores-dir work
+python scripts/extract_encoders.py --samples-dir work --scores-dir work
+python scripts/run_validity_benchmark.py --encoders --samples-dir work --scores-dir work --results-dir work
 ```
-
-This leaves out the two encoder features, so the learned routers score slightly lower than in the table.
 
 </details>
 
@@ -125,12 +124,12 @@ This leaves out the two encoder features, so the learned routers score slightly 
 
 - One human-labelled dataset and one pair of small English models. Tier 2 is only 5 points better than always giving the most common label.
 - The thresholds were fitted on RAGTruth. Recalibrate them (`scripts/calibrate_cascade.py`) before using the tool on other text, and do not use it for decisions that matter without human review.
-- Development items were inspected while the method was being built, so these numbers may be optimistic.
-- The training-size analysis is exploratory. The learned routers also need two extra encoder models, whose cost is not counted above.
-- Latency was measured on a laptop GPU that was running another job. Trust the ratio, not the milliseconds.
+- The learned routers also need two extra encoder models, whose cost is not counted above. The live tool does not use them.
+- Latency comes from one laptop and one run. The slowest 5% of answers gain little, because they pay for both judges.
 
 ## Credits and licence
 
 Code: [MIT](LICENSE). Models and datasets: [third-party licences](LICENSES_THIRD_PARTY.md). Data: [RAGTruth](https://arxiv.org/abs/2401.00396). Tier 2: [MiniCheck](https://arxiv.org/abs/2404.10774). Baseline routers follow [Jitkrittum et al.](https://arxiv.org/abs/2307.02764) and [Dekoninck et al.](https://arxiv.org/abs/2410.10347).
+## Authorship
 
-Built with substantial help from an AI coding assistant (Claude), including the audit, the corrected benchmark and this page.
+I built the original prototype and chose the direction of this version. An AI assistant (Claude) wrote much of the current code, tests, audit and documentation, and the commits credit it.
