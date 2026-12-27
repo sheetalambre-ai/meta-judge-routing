@@ -2,7 +2,7 @@
 
 This project has had three versions. The first is in [`legacy/`](../legacy). The second proposed a new router, SADR, and was withdrawn before publication because of the problems below. The third is the code in this repository.
 
-An AI assistant (Claude) did much of this audit and also wrote much of the code it checks, so it is **not independent**.
+The audit was carried out within the project, not by an outside reviewer, so it is **not independent**.
 
 ## Version 1: two bugs made every number meaningless
 
@@ -22,13 +22,26 @@ The version 2 code is in this repository's history (commit `b89d0f3`). Its cache
 5. **One dataset leaked.** In a self-made RAG question set, 152 of 200 items were linked by shared passages, although their group ids differed†. It was dropped.
 6. **Intervals treated answers from the same source as independent.** They now resample whole sources.
 
+## Version 3: the right labels, but contradictions could still pass
+
+Found on 27 December 2026, after version 3 was published.
+
+| Defect | Evidence | Now |
+|---|---|---|
+| The cut-off accepted sentences Tier 1 read as contradictions | 192 of 206 such sentences passed | Never reported as supported (`test_no_combination_turns_a_contradiction_into_support`) |
+| Thresholds were tuned for plain accuracy on unbalanced data | 102 of 147 unsupported answers accepted | Tuned for balanced accuracy |
+| Contradiction, missing evidence and disagreement looked the same | One yes/no verdict | Five judgments, [defined here](METHODOLOGY.md) |
+| A crash exited with code 1, which means "not supported" | An uncaught model error | Exits with 2 (`test_a_failed_model_call_is_an_error_not_a_verdict`) |
+
+The router comparison did not use this rule and is unchanged. Contradictions that Tier 1 misses still pass: see the [stress test](../RESULTS.md#2-stress-test-contradictions-still-get-through).
+
 ## Is the router new?
 
 No. *When Is It Worth Asking the Large Model?* ([2612.21516](https://arxiv.org/abs/2612.21516), 14 December 2026) also weighs rescued answers against overturned ones. Two more preprints cover close ground: small gains from judge cascades ([2609.29769](https://arxiv.org/abs/2609.29769)) and random escalation at the same rate as a control ([2610.07177](https://arxiv.org/abs/2610.07177)). Only the last one was read in full.
 
 ## Current result
 
-See the [README](../README.md#main-result). At 30% escalation, no router beats Tier 2 alone. SADR does beat random escalation.
+See [RESULTS.md](../RESULTS.md). At 30% escalation, no router beats Tier 2 alone. SADR does beat random escalation.
 
 These items were used while the method was being built, so the result is **exploratory**. The best simple baseline was also picked on the same data, which slightly favours it.
 
