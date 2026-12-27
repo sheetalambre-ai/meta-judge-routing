@@ -1,0 +1,153 @@
+{
+  "protocol": "holdout_v1",
+  "written_on": "2026-12-26",
+  "revised_on": "2026-12-27 (pre-freeze; nothing had been committed or scored)",
+  "status": "DRAFT until committed to git. Committing freezes it but does NOT unlock scoring. Scoring also needs a committed configs/holdout_approval.json that names the frozen commit, created only on the project owner's explicit approval.",
+  "amends": "configs/validity_protocol.json, which stays unchanged. See 'inheritance'. Where the two differ, this file governs the hold-out.",
+  "question": "On unseen RAGTruth responses, does learned deferral from Tier 1 to Tier 2 beat simply using Tier 2 for everything?",
+  "known_before_freezing": [
+    "Development results (450 items, 303 groups) were inspected: at 30% escalation SADR minus Tier 2 was -0.024 [-0.051, +0.002], and no router reliably beat the best static baseline. That run had no encoder features. With them the difference was -0.014 [-0.043, +0.013].",
+    "Tier 2 was chosen as the comparator because it was the best static baseline on development data.",
+    "AGGREGATE LABEL EXPOSURE: on 2026-12-26 at 15:17 IST, before this protocol was written, an audit command printed the share of supported items among unseen groups: 0.632 for the 872 unseen test responses (860 are in the hold-out) and 0.552 for all 14,942 train responses (2,000 of them are in the hold-out). The rate for the full test split, 0.647, was also printed. No setting here was derived from these numbers, but the hold-out is not fully label-blind at the aggregate level.",
+    "Label columns were also loaded into memory, without being printed or used, by the first version of the sampler and by a rehearsal that analysed development items only. Both now avoid this.",
+    "No per-item hold-out label was displayed or saved. No judge has been run on a hold-out item, so no hold-out logits, routing decisions or accuracies exist.",
+    "Hold-out source texts were compared by program for overlap, and a few snippets of source passages were displayed."
+  ],
+  "sampling": {
+    "source": "wandb/RAGTruth-processed, revision eb4f4b9d1b68eb7092d3e1a61c0cd82d9808737b, quality == 'good'",
+    "seed": 20261227,
+    "n_train_groups": 1000,
+    "responses_per_train_group": 2,
+    "rule": "All good test-split responses from groups not in the development sample, plus 1,000 train-split groups balanced over qa, summary and data2txt, with 2 responses each. Selection order is a SHA-256 hash of seed and id. The sampler loads only id, text, task and quality columns, never a label column.",
+    "linking": "QA and summary sources that share any 20-word passage are linked transitively. Data2txt sources are linked by business name and address. Clusters containing a development group are excluded. Clusters are the unit for CV folds and for the bootstrap.",
+    "dataset_revision": "eb4f4b9d1b68eb7092d3e1a61c0cd82d9808737b",
+    "not_the_official_test_set": "The 860 test-split items are 32% of the 2,675 good test responses. The other test sources are in the development sample or linked to it."
+  },
+  "judges": {
+    "tier1": "MoritzLaurer/deberta-v3-base-mnli-fever-anli",
+    "tier1_revision": "6f5cf0a2b59cabb106aca4c287eed12e357e90eb",
+    "tier2": "lytang/MiniCheck-DeBERTa-v3-Large",
+    "tier2_revision": "2f2d01a54fa022a7ffadb76260e1ea8bc88c82bb",
+    "condition": "sentence",
+    "training_overlap": "Neither model card lists RAGTruth or its source data as training data. The training-data appendix of the MiniCheck paper has not been read in full, so report this as 'none stated'."
+  },
+  "encoders": {
+    "role": "Router input features only. They never decide a verdict.",
+    "ce_logits": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+    "bi_cosines": "BAAI/bge-small-en-v1.5",
+    "revisions": {
+      "ce_logits": "233902d25c440f23af6f7d6e94d2946bac0bee0a",
+      "bi_cosines": "5c38ec7c405ec4b44b94cc5a9bb96e735b38267a"
+    },
+    "max_words": 320,
+    "input": "Full claim against the first 320 words of the document, as in v2. Both models cut inputs at 512 tokens.",
+    "why_added": "Added on 2026-12-27 after seeing development results only: SADR minus Tier 2 at 30% moved from -0.024 to -0.014 when they were included. This favours the routers, so a negative hold-out result cannot be blamed on missing inputs."
+  },
+  "inheritance": {
+    "inherited_unchanged": [
+      "input_policy.document",
+      "input_policy.max_tokens",
+      "input_policy.chunk_overlap_tokens",
+      "input_policy.aggregation",
+      "input_policy.primary_condition.ragtruth_dev (sentence)",
+      "evaluation.threshold_objective",
+      "evaluation.cv",
+      "evaluation.budgets",
+      "evaluation.primary_budget",
+      "evaluation.primary_router",
+      "evaluation.budget_unit",
+      "evaluation.harm_weight"
+    ],
+    "overridden": {
+      "confirmatory_holdout": "Was unseen test-split groups only. Now also 1,000 train-split groups, for precision.",
+      "input_policy.claim_conditions": "Only 'sentence' is scored. 'whole' is not.",
+      "evaluation.primary_comparator": "Was the best static baseline chosen on the same data. Now fixed in advance: Tier 2, tuned.",
+      "evaluation.ci": "Resampling unit is the linked cluster, not the source group.",
+      "evaluation.n_boot": "10,000 instead of 5,000.",
+      "decision_rule": "Replaced by the rule below. The harm rule keeps both of its original comparators."
+    },
+    "implementation_notes": [
+      "Sentences are rule-based. Windows overlap by 64 tokens and leave at least 128 document tokens, so a sentence over about 376 tokens can still be truncated.",
+      "The routers receive the cross-encoder and bi-encoder features they were designed with. The first RAGTruth v3 development run left them out.",
+      "The estimated Tier 2 cost feature is the token count of the shared input. It is known before Tier 2 runs and contains no Tier 2 output.",
+      "Thresholds and temperatures use the calibration part of each fold only (about 20% of all items). Routers train on about 60%.",
+      "The random baseline draws a new order for each seed and fold."
+    ]
+  },
+  "analysis": {
+    "population": "All hold-out items pooled, 5-fold cluster-grouped cross-validation, 10 seeds, per-item correctness averaged over seeds",
+    "estimand": "Expected accuracy difference when routers and thresholds are fitted on about 80% of this pool and applied to new source clusters from the same mix: 70% train-split and 30% test-split responses, balanced over three tasks.",
+    "conditioning": "Each seed re-splits the same items. Seeds are not replicates and never add to n. The interval resamples clusters with fitted predictions held fixed, so it does not include refitting or split variability. The per-seed range is reported beside it.",
+    "budget": 0.3,
+    "n_boot": 10000,
+    "smallest_effect_of_interest": 0.02,
+    "primary": [
+      "sadr_gbdt@0.3",
+      "static:tier2_tuned"
+    ],
+    "secondary_holm_family": {
+      "confidence_vs_tier2": [
+        "confidence_thr_centred@0.3",
+        "static:tier2_tuned"
+      ],
+      "diff01_vs_tier2": [
+        "diff01@0.3",
+        "static:tier2_tuned"
+      ],
+      "cascade_routing_vs_tier2": [
+        "cascade_routing@0.3",
+        "static:tier2_tuned"
+      ],
+      "sadr_vs_confidence": [
+        "sadr_gbdt@0.3",
+        "confidence_thr_centred@0.3"
+      ],
+      "sadr_vs_random": [
+        "sadr_gbdt@0.3",
+        "random@0.3"
+      ],
+      "harm_weight_vs_beta1_same_count": [
+        "beta:sadr_beta_threshold",
+        "beta:sadr_beta1_ranking_matched"
+      ],
+      "harm_weight_vs_plugin_same_count": [
+        "beta:sadr_beta_threshold",
+        "beta:cascade_beta_matched"
+      ]
+    },
+    "transfer_check": "Descriptive only, no significance claim. Fit and calibrate on train-split items (3/4 fit, 1/4 calibrate, 10 seeds), then evaluate on the unseen test-split items. Train items in a cluster that also has test items are dropped.",
+    "exploratory": "Everything else: other budgets, per-task results, accuracy on test-split items inside pooled CV, other static baselines, harm and rescue counts, evaluation-flaw ablations, error analysis, any stronger Tier 2, and a re-run without hold-out sources that share a 10-word passage with development sources."
+  },
+  "reporting_language": {
+    "pooled_result": "Cluster-grouped cross-validation on a pooled hold-out drawn from the RAGTruth train and test splits",
+    "transfer_result": "Train-to-test transfer on 860 unseen test-split responses (descriptive)",
+    "never": [
+      "Do not call the pooled result a test-set result, official RAGTruth test performance, or test-set generalisation.",
+      "Do not compare either number with published RAGTruth test-set results: the pooled one trains on test-split items, and the transfer one covers a subset.",
+      "Do not call the hold-out fully blinded. State the aggregate label exposure."
+    ],
+    "always": "Report both results next to each other, even if they disagree. The verdict comes from the pooled primary test only."
+  },
+  "decision_rule": {
+    "interval": "Two-sided 95% percentile bootstrap over clusters for the primary difference",
+    "ci_low > 0": "Supported: learned deferral beats Tier 2 alone",
+    "ci_high < 0": "Learned deferral is worse than Tier 2 alone",
+    "ci contains 0 and ci_high < 0.02": "No gain as large as the smallest effect of interest",
+    "otherwise": "Inconclusive. Do not describe it as evidence of no effect",
+    "secondary": "Claim a difference only if the Holm-adjusted p is below 0.05",
+    "harm_weight": "Claim that weighting harm helps only if BOTH harm_weight comparisons are positive with Holm-adjusted p below 0.05. A lower harm count alone is never evidence, because it follows from escalating fewer items."
+  },
+  "integrity": {
+    "caches": "No cached file is trusted. The development ids, the sample and the judge text are rebuilt from the pinned dataset for every command. Saved scores must match the SHA-256 logged when they were written.",
+    "max_truncated_pair_share": 0.001,
+    "label_free_checks": "Before any label is loaded: sample ids match the manifest, text digest matches, every item is scored, all logits are finite, encoder features are complete and finite, fewer than 0.1% of pairs are truncated, model and dataset revisions match. The checks print no score values.",
+    "look_definition": "The one look begins when hold-out labels are joined to judge scores ('look_started' in the log), and is complete when the first result file is written ('look_completed').",
+    "failed_integrity_check": "Not a look, because no label has been joined. Fix the cause, record a deviation if frozen code or settings change, and rescore that judge or the encoders for all items. The failed scores are kept under a new name. Scores that pass cannot be recomputed.",
+    "crash_during_look": "If the look started but no result was written, the same analysis may be retried with a logged reason. It stays confirmatory only if nothing affecting the estimates changed. Any such change must be recorded as a deviation and makes the result non-confirmatory.",
+    "after_the_look": "The first result is the only confirmatory one and is never overwritten. A later run needs a logged reason, is saved separately and is labelled non-confirmatory. If a bug is found afterwards, report both results and explain the bug.",
+    "never": "Never drop, replace or relabel items.",
+    "log": "Every scoring and analysis attempt is appended to results/holdout_v1/run_log.jsonl. That folder is git-ignored, so commit the log and result with 'git add -f' after the look.",
+    "reporting": "Report the result whichever way it comes out."
+  },
+  "deviations": []
+}
