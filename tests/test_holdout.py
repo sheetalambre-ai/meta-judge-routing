@@ -272,13 +272,15 @@ def test_failed_integrity_stops_before_labels_or_a_look(runner, monkeypatch):
 
 def test_protocol_settings_match_the_implementation():
     import inspect
-    import extract_symmetric as ex
     import run_holdout
+    from meta_judge.scoring import MODELS
     from meta_judge.validity import token_window_chunks
     v, h = _json("configs", "validity_protocol.json"), _json("configs", "holdout_protocol.json")
     ip, ev, sig = v["input_policy"], v["evaluation"], inspect.signature(token_window_chunks).parameters
     assert (sig["max_tokens"].default, sig["overlap"].default) == (ip["max_tokens"], ip["chunk_overlap_tokens"])
-    assert ex.NLI_ID == h["judges"]["tier1"] and h["judges"]["condition"] == ip["primary_condition"]["ragtruth_dev"]
+    for judge, tier in run_holdout.JUDGE_TIERS.items():
+        assert MODELS[judge] == (h["judges"][tier], h["judges"][tier + "_revision"])
+    assert h["judges"]["condition"] == ip["primary_condition"]["ragtruth_dev"]
     assert run_holdout.CONDITION == h["judges"]["condition"] and ev["threshold_objective"] == "accuracy"
     import extract_encoders
     assert {k: h["encoders"][k] for k in extract_encoders.MODELS} == extract_encoders.MODELS
