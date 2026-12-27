@@ -30,7 +30,8 @@ def sample_id(split, row_id):
 def _load_split(split, revision, columns):
     from datasets import load_dataset
 
-    ds = load_dataset(DATASET, split=split)
+    offline = os.environ["HF_DATASETS_OFFLINE"].upper() in ("1", "ON", "YES", "TRUE")
+    ds = load_dataset(DATASET, split=split, **({} if offline else {"revision": revision}))
     if revision not in ds.cache_files[0]["filename"]:
         raise SystemExit(f"cached RAGTruth is not the pinned revision {revision}")
     return ds.select_columns(columns)
