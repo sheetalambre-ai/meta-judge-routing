@@ -1,7 +1,8 @@
 {
-  "tier1_threshold": -4.716,
-  "tier2_threshold": -3.2069,
-  "escalation_margin": 1.7065,
-  "calibrated_on": "RAGTruth development sample, 450 items, sentence-level input",
-  "escalated_share": 0.3
+  "tier1_threshold": -1.2667,
+  "tier2_threshold": -2.4029,
+  "escalation_margin": 1.2235,
+  "objective": "balanced_accuracy",
+  "close_calls_share": 0.3,
+  "calibrated_on": "RAGTruth development sample, 450 items, sentence-level input"
 }

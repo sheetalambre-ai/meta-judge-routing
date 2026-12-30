@@ -2,11 +2,13 @@
 
 [![tests](https://github.com/sheetalambre-ai/meta-judge-routing/actions/workflows/tests.yml/badge.svg)](https://github.com/sheetalambre-ai/meta-judge-routing/actions/workflows/tests.yml)
 
-Meta-Judge checks whether an AI-generated answer is supported by its source document, sentence by sentence. A small model judges every answer. A larger model rechecks only the answers the small one is unsure about.
+Meta-Judge checks whether an AI-generated answer is supported by its source document, sentence by sentence. A small model judges every answer. A larger model rechecks only the answers the small one is unsure about. Each sentence is reported as supported, contradicted, lacking evidence or indeterminate.
 
 The repository contains the tool and a controlled evaluation of the routing step: **does sending only some answers to the larger model work as well as sending all of them?**
 
-**Finding:** on 450 human-labelled answers, no routing method was more accurate than using the larger model on everything. The live cascade took 72% of the larger model's time, so routing here saves time but does not improve accuracy.
+**Finding:** on 450 human-labelled answers, no routing method was more accurate than using the larger model on everything. Routing can save time, but nothing here shows that it improves accuracy.
+
+> **Correction, 27 December 2026.** The tool's earlier decision rule could report a claim as supported although the small model read the source as contradicting it. The corrected rule cuts accepted unsupported answers from 60% to 16%, but now fails to accept 43% of supported ones (15% before). In a stress test it still accepts about half of deliberately contradicted claims. The router comparison below is not affected. Details: [RESULTS.md](RESULTS.md).
 
 ## Why this matters
 
@@ -22,23 +24,25 @@ flowchart LR
     D[Source document] --> E[Overlapping windows]
     B --> F[Tier 1: small NLI model]
     E --> F
-    F --> G{Close to the<br/>decision threshold?}
-    G -- no --> H[Verdict]
+    F --> G{Close call, or accepted<br/>without entailment?}
+    G -- no --> H[Judgment per sentence]
     G -- yes --> I[Tier 2: MiniCheck-Large] --> H
 ```
 
 - **Tier 1:** DeBERTa-v3-base, trained for natural language inference.
 - **Tier 2:** MiniCheck-DeBERTa-v3-Large, trained for grounded fact-checking.
-- **Verdict:** a sentence counts as supported if any window of the source supports it. An answer counts as supported only if every sentence is.
+- **Judgment:** each sentence takes its best-supporting window. An answer counts as supported only if every sentence is. [docs/METHODOLOGY.md](docs/METHODOLOGY.md) defines each category.
 
 | Path | Contents |
 |---|---|
-| `src/meta_judge/cascade.py`, `scoring.py` | Live tool: decision rule, pinned models, batched scoring |
+| `src/meta_judge/judgment.py` | What each judgment means and how scores become one |
+| `src/meta_judge/cascade.py`, `scoring.py` | Live tool: escalation, pinned models, batched scoring |
 | `src/meta_judge/routers.py` | Three learned routers |
 | `src/meta_judge/validity.py` | Matched escalation counts, clustered intervals, leakage checks |
 | `scripts/` | Benchmark, reproduction, calibration, hold-out runner |
 | `data/` | Judge scores and results behind this page |
 | `legacy/` | First prototype, unchanged. Its results are invalid |
+| [RESULTS.md](RESULTS.md), [EXPERIMENT_LOG.md](EXPERIMENT_LOG.md), [RESEARCH_ROADMAP.md](RESEARCH_ROADMAP.md) | Verified results, what was run and when, what is planned |
 
 ## Engineering decisions
 
@@ -49,6 +53,8 @@ flowchart LR
 | Escalate by distance from the tuned threshold | The best cut-off is far from a probability of 0.5, so distance from 0.5 measures the wrong uncertainty |
 | Use the confidence rule in the live tool | It needs no extra models, and the learned routers were not measurably better |
 | Look up model labels by name and pin model revisions | Prevents silently inverted verdicts and changes in upstream models |
+| Never report support where Tier 1 reads a contradiction | A tuned cut-off alone let 192 of 206 such sentences through |
+| Tune the live tool for balanced accuracy | Plain accuracy rewards accepting almost everything when most answers are supported |
 | Load Tier 2 only when needed | Confident answers never pay for it |
 
 ## Evaluation method
@@ -79,7 +85,8 @@ Routers compared: Cascade Routing, Diff-01, and SADR, which predicts whether esc
 - **No router beat Tier 2 alone.** The intervals include zero, so this does not show that they are equally good either.
 - **Routing does better than chance.** SADR beat random escalation by 2.5 points [1.0, 4.0].
 - **The routers cannot be ranked.** Changing the fold assignment moves these gaps by about a point.
-- **The cascade is faster.** On 100 single answers it averaged 0.80 s, against 1.10 s for Tier 2, on a laptop RTX 3050.
+- **The same holds for balanced accuracy.** With thresholds tuned for it, every router is 2 to 3 points below Tier 2 alone.
+- **The cascade was faster.** On 100 single answers it averaged 0.80 s, against 1.10 s for Tier 2, on a laptop RTX 3050. This was measured before the correction, which escalates slightly more often.
 
 These results are exploratory, because the same data was used during development. A larger hold-out test is specified in [`configs/holdout_protocol.json`](configs/holdout_protocol.json) and **has not been run**.
 
@@ -97,28 +104,28 @@ meta-judge check --document examples/source.txt --answer-file examples/answer_un
 ```
 
 ```text
-NOT SUPPORTED  (decided by tier2, escalated, 8080 ms)
-  [ok] The Northfield Library reopened in March 2025 after a two-year renovation.
-  [??] It is open seven days a week.
+CONTRADICTED  (decided by tier1, 5418 ms)
+  [SUPPORTED] The Northfield Library reopened in March 2025 after a two-year renovation.
+  [CONTRADICTED] It is open seven days a week.
 ```
 
-The source says the library opens Tuesday to Saturday. The time includes the first use of the GPU. Exit codes are 0 for supported, 1 for not supported and 2 for bad input. `--json` prints every score, and `--mode tier1` or `--mode tier2` uses one judge.
+The source says the library opens Tuesday to Saturday. This run used a CPU. Exit codes are 0 for supported, 1 for not supported, 2 for an error and 3 for indeterminate. `--json` prints every score, and `--mode tier1` or `--mode tier2` uses one judge.
 
 ```python
 from meta_judge.cascade import Cascade
 
 verdict = Cascade().check(document=source_text, answer=answer_text)
-verdict.supported, verdict.decided_by, verdict.sentences
+verdict.judgment, verdict.supported, verdict.sentences
 ```
 
 ## Reproducing the results
 
 ```bash
 pytest                          # no model downloads needed
-python scripts/reproduce.py     # CPU only; downloads RAGTruth and refits every router
+python scripts/reproduce.py     # CPU only; downloads RAGTruth and recomputes every result
 ```
 
-`reproduce.py` starts from the saved judge scores and compares 144 accuracies, AUROCs and intervals with the committed result. It fails if any differs by more than 0.005. CI runs it on every pull request, and also runs the live tool with freshly downloaded models.
+`reproduce.py` starts from the saved judge scores and compares 876 numbers with the committed results. It fails if any differs by more than 0.005. CI runs it on every pull request, and also runs the live tool with freshly downloaded models.
 
 <details>
 <summary>Rescore from scratch (GPU recommended, about 15 minutes on an RTX 3050)</summary>
@@ -131,12 +138,15 @@ python scripts/extract_symmetric.py --judge nli       --samples-dir work --score
 python scripts/extract_symmetric.py --judge minicheck --samples-dir work --scores-dir work
 python scripts/extract_encoders.py --samples-dir work --scores-dir work
 python scripts/run_validity_benchmark.py --encoders --samples-dir work --scores-dir work --results-dir work
+python scripts/stress_test.py --samples-dir work
 ```
 
 </details>
 
 ## Limitations
 
+- **Contradictions still get through.** The small model often reads a negated or altered claim as entailed, with high confidence.
+- **Weak on structured data.** The tool does not accept 80% of supported answers that describe structured records.
 - **Narrow evidence:** one human-labelled dataset and one pair of small English models. Tier 2 is only 5 points better than always giving the most common label.
 - **Thresholds are specific to RAGTruth.** Recalibrate with `scripts/calibrate_cascade.py` before using the tool on other text. Do not use it for important decisions without human review.
 - **Routing cost is partly uncounted.** The learned routers need two extra encoder models that the accuracy table does not charge for. The live tool does not use them.

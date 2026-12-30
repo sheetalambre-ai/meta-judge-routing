@@ -32,13 +32,33 @@ class TemperatureScaler:
         return expit(scaled) if scaled.ndim == 1 else softmax(scaled, axis=1)
 
 
-def best_accuracy_threshold(probs: np.ndarray, y_true: np.ndarray) -> float:
-    """The most accurate probability threshold. Ties go to the one nearest 0.5."""
+OBJECTIVES = ("accuracy", "balanced_accuracy")
+
+
+def best_threshold(probs: np.ndarray, y_true: np.ndarray, objective: str = "accuracy") -> float:
+    """The probability threshold that maximises `objective`. Ties go to the one nearest 0.5.
+
+    When most answers are supported, plain accuracy rewards accepting almost everything. Use
+    "balanced_accuracy" when accepting an unsupported answer matters as much as rejecting a supported one.
+    """
+    if objective not in OBJECTIVES:
+        raise ValueError(f"objective must be one of {OBJECTIVES}")
     probs, y = np.asarray(probs, dtype=np.float64), np.asarray(y_true, dtype=int)
-    best, best_accuracy = 0.5, -1.0
+    if objective == "balanced_accuracy" and len(np.unique(y)) < 2:
+        raise ValueError("balanced accuracy needs both classes")
+    best, best_score = 0.5, -1.0
     for t in np.linspace(0.05, 0.95, 181):
-        accuracy = float(np.mean((probs >= t) == y))
-        tie = abs(accuracy - best_accuracy) <= 1e-12
-        if accuracy > best_accuracy + 1e-12 or (tie and abs(t - 0.5) < abs(best - 0.5)):
-            best, best_accuracy = float(t), accuracy
+        correct = (probs >= t) == y
+        score = float(np.mean(correct)) if objective == "accuracy" else (
+            float(np.mean(correct[y == 1]) + np.mean(correct[y == 0])) / 2)
+        tie = abs(score - best_score) <= 1e-12
+        if score > best_score + 1e-12 or (tie and abs(t - 0.5) < abs(best - 0.5)):
+            best, best_score = float(t), score
     return best
+
+
+def fit_log_odds_threshold(log_odds: np.ndarray, y_true: np.ndarray, objective: str) -> float:
+    """Temperature scaling and threshold tuning together, returned in the judge's own log-odds."""
+    scaler = TemperatureScaler().fit(log_odds, y_true)
+    t = best_threshold(scaler.transform(log_odds), y_true, objective)
+    return float(scaler.temperature * np.log(t / (1 - t)))

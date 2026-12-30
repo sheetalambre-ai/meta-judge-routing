@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 import run_validity_benchmark as benchmark
-from meta_judge.calibration import TemperatureScaler, best_accuracy_threshold
+from meta_judge.calibration import TemperatureScaler, best_threshold
 from meta_judge.data import JudgeOutput, VerificationSample, build_eval_claim, make_group_kfold_splits
 from meta_judge.features import COLUMNS, build_feature_table, extract_lexical_features
 from meta_judge.routers import CascadeRoutingRouter, Diff01Router, SADRRouter, compute_ternary_targets
@@ -67,7 +67,7 @@ def test_temperature_scaling_recovers_a_known_temperature():
 def test_threshold_maximises_accuracy():
     p = np.array([0.1, 0.2, 0.3, 0.8, 0.9])
     y = np.array([0, 0, 1, 1, 1])
-    t = best_accuracy_threshold(p, y)
+    t = best_threshold(p, y)
     assert ((p >= t) == y).all() and 0.2 < t <= 0.3
 
 

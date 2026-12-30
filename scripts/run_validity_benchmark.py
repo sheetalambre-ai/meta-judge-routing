@@ -25,7 +25,7 @@ from sklearn.metrics import roc_auc_score
 
 from extract_encoders import load_encoders
 from extract_symmetric import SAMPLES_DIR, SCORES_DIR, SOURCES, write_json
-from meta_judge.calibration import TemperatureScaler, best_accuracy_threshold
+from meta_judge.calibration import OBJECTIVES, TemperatureScaler, best_threshold
 from meta_judge.data import JudgeOutput, VerificationSample, make_group_kfold_splits
 from meta_judge.features import build_feature_table
 from meta_judge.holdout import link_groups
@@ -129,10 +129,10 @@ class _Tally:
             total[key] += outcome[key] / self.n_seeds
 
 
-def _calibrate(logits, y, cal):
+def _calibrate(logits, y, cal, objective="accuracy"):
     """Temperature and threshold from the calibration part: correctness everywhere, threshold in logits."""
     scaler = TemperatureScaler().fit(logits[cal], y[cal])
-    threshold = best_accuracy_threshold(scaler.transform(logits[cal]), y[cal])
+    threshold = best_threshold(scaler.transform(logits[cal]), y[cal], objective)
     correct = ((scaler.transform(logits) >= threshold) == y).astype(int)
     return correct, scaler.temperature * np.log(threshold / (1 - threshold))
 
@@ -196,8 +196,8 @@ def evaluate(samples, claims, o1, o2, cfg, stages=None, folds=None):
         rng = np.random.default_rng(seed)
         for fold in folds(seed):
             te, dev = fold["test"], np.concatenate([fold["train"], fold["cal"]])
-            c1, tier1_threshold = _calibrate(l1, y, fold["cal"])
-            c2, _ = _calibrate(l2, y, fold["cal"])
+            c1, tier1_threshold = _calibrate(l1, y, fold["cal"], cfg["threshold_objective"])
+            c2, _ = _calibrate(l2, y, fold["cal"], cfg["threshold_objective"])
 
             # "static" uses one judge or none; "both" always pays for both judges
             tally.add("static:majority", te, (y[te] == round(y[dev].mean())).astype(float))
@@ -227,6 +227,18 @@ def evaluate(samples, claims, o1, o2, cfg, stages=None, folds=None):
 
 
 # --------------------------------------------------------------------------- reporting
+def _by_class(A, y, groups, routed, cfg):
+    """Error rates per class, and balanced-accuracy differences from Tier 2 on everything."""
+    weight = np.where(y == 1, 0.5 / np.mean(y == 1), 0.5 / np.mean(y == 0))
+    return {
+        "accuracy": {k: float((v * weight).mean()) for k, v in A.items()},
+        "false_positive_rate": {k: float(1 - v[y == 0].mean()) for k, v in A.items()},
+        "false_negative_rate": {k: float(1 - v[y == 1].mean()) for k, v in A.items()},
+        "vs_tier2": {k: cluster_bootstrap_ci((A[k] - A["static:tier2_tuned"]) * weight, groups, cfg["n_boot"])
+                     for k in routed},
+    }
+
+
 def summarise(samples, o1, o2, r, cfg):
     """Accuracy, intervals against the best static baseline, and harm-weight comparisons."""
     A, groups, budget = r["A"], r["groups"], cfg["primary_budget"]
@@ -245,6 +257,7 @@ def summarise(samples, o1, o2, r, cfg):
         "accuracy": accuracy, "best_static": best,
         "vs_best_static": {k: interval(k, best) for k in routed + ["both:stacked_logreg"]},
         "primary_vs_routers": {m: interval(f"sadr_gbdt@{budget}", f"{m}@{budget}") for m in ROUTERS[:-1]},
+        "balanced": _by_class(A, r["y"], groups, routed, cfg),
         "counts": r["counts"],
         "harm_weight": {
             "counts": r["beta_counts"],
@@ -270,8 +283,9 @@ def print_summary(tag, out, cfg):
            for m, v in out["harm_weight"]["counts"].items()})
 
 
-def run(inputs, encoders, samples_dir, scores_dir, results_dir, linked=False):
+def run(inputs, encoders, samples_dir, scores_dir, results_dir, linked=False, objective="accuracy"):
     cfg = _read(os.path.join(_ROOT, "configs", "validity_protocol.json"))["evaluation"]
+    cfg["threshold_objective"] = objective
     raw, o1, o2 = load(DATASET, inputs, samples_dir=samples_dir, scores_dir=scores_dir)
     samples = [VerificationSample(**s) for s in raw["samples"]]
     if linked:
@@ -279,9 +293,10 @@ def run(inputs, encoders, samples_dir, scores_dir, results_dir, linked=False):
         for s in samples:
             s.group_id = cluster[s.group_id]
     stages = load_encoders(DATASET, [s.sample_id for s in samples], scores_dir) if encoders else None
-    out = {"dataset": DATASET, "inputs": inputs,
+    out = {"dataset": DATASET, "inputs": inputs, "threshold_objective": objective,
            **summarise(samples, o1, o2, evaluate(samples, raw["eval_claims"], o1, o2, cfg, stages), cfg)}
     tag = f"{DATASET}.{inputs}" + (".encoders" if encoders else "") + (".linked" if linked else "")
+    tag += "" if objective == "accuracy" else ".balanced"
     write_json(os.path.join(results_dir, tag + ".json"), out, indent=1)
     print_summary(tag, out, cfg)
     return out
@@ -291,6 +306,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--inputs", choices=("sentence", "whole"), default="sentence")
     ap.add_argument("--encoders", action="store_true", help="give the routers scripts/extract_encoders.py output")
+    ap.add_argument("--objective", choices=OBJECTIVES, default="accuracy", help="what thresholds are tuned for")
     ap.add_argument("--linked", action="store_true", help="keep sources that share a passage or business in one fold")
     ap.add_argument("--samples-dir", default=SAMPLES_DIR)
     ap.add_argument("--scores-dir", default=SCORES_DIR)

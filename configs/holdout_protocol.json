@@ -1,7 +1,7 @@
 {
   "protocol": "holdout_v1",
   "written_on": "2026-12-26",
-  "revised_on": "2026-12-27, twice. First before the protocol was committed. Then after it was committed but before any approval or scoring: unused code was removed, the manifest was reduced to counts and digests, and a deviation now covers only the files it names. The sample, judges, analysis and decision rule did not change; the item and text digests are the same.",
+  "revised_on": "2026-12-27, three times. First before the protocol was committed. Then after it was committed but before any approval or scoring: unused code was removed, the manifest was reduced to counts and digests, and a deviation now covers only the files it names. The sample, judges, analysis and decision rule did not change; the item and text digests are the same. Third, still before any approval or scoring: the live tool's decision rule was corrected and the benchmark gained an optional threshold objective. The hold-out keeps the accuracy objective, and its sample, analysis and digests did not change.",
   "status": "DRAFT until committed to git. Committing freezes it but does NOT unlock scoring. Scoring also needs a committed configs/holdout_approval.json that names the frozen commit, created only on the project owner's explicit approval.",
   "amends": "configs/validity_protocol.json, which stays unchanged. See 'inheritance'. Where the two differ, this file governs the hold-out.",
   "question": "On unseen RAGTruth responses, does learned deferral from Tier 1 to Tier 2 beat simply using Tier 2 for everything?",
